@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Naturub production monitor</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#081a1e);--ink:light-dark(#10262b,#e8f3f4);--soft:light-dark(#52676c,#9db5b9);--line:light-dark(#d5dfe0,#21414a);--fill:light-dark(#eef4f3,#10292f);--top:light-dark(#0b4650,#0b3a43);--act:light-dark(#0b4650,#7fd3dd);--onact:light-dark(#fff,#062126);--run:light-dark(#148a63,#2fb587);--brk:light-dark(#d3291c,#ff6a5c);--knot:light-dark(#e3a008,#f2bd3a);--oth:light-dark(#77868a,#8b9ca0);--brkt:light-dark(#b42318,#ff8b80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;line-height:1.05;margin:0;font-weight:700}
+h2{font-size:32px}h3{font-size:22px}p{margin:0}
+.wrap{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+.scroll{overflow-x:auto}.soft{color:var(--soft)}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-weight:600;cursor:pointer}
+button:hover{border-color:var(--act)}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--act);color:var(--onact);border-color:var(--act)}
+button.go{background:light-dark(#0f7653,#2fb587);color:light-dark(#fff,#04231a);border-color:transparent}
+button.link{border:0;background:none;padding:0;text-align:start;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+:focus-visible{outline:3px solid var(--knot);outline-offset:2px}
+input,select{width:100%;min-height:44px;padding:8px 10px;border:1px solid light-dark(#8fa3a6,#3e636c);border-radius:6px;background:var(--bg)}
+label{display:block;font-weight:500}label small,.hint{display:block;color:var(--soft);font-weight:400;font-size:14px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script src="supabase.js"></script>
+<script src="config.js"></script>
+<script src="backend.js"></script>
+</head>
+<body>
+<style>
+header{background:var(--top);color:#fff}
+header .wrap{padding-block:18px 0}
+header h1{font-size:34px}
+header .co{opacity:.85;font-size:15px}
+#kpis{display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:20px;padding-block:20px 18px;align-items:end}
+#kpis .big{font-size:38px;white-space:nowrap}#kpis div:first-child .big{font-size:60px}
+#kpis span{display:block;font-size:15px;opacity:.9}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{flex:none;border:0;border-radius:6px 6px 0 0;background:none;color:#fff;padding:10px 18px}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+#note{background:var(--knot);color:#231a00;padding-block:10px}
+#note button{background:none;border-color:#231a00;min-height:36px;padding:4px 12px}
+main{padding-block:26px 70px}
+@media(max-width:900px){#kpis{grid-template-columns:repeat(3,1fr);gap:14px}#kpis div:first-child{grid-column:1/-1}#kpis .big{font-size:27px}#kpis div:first-child .big{font-size:50px}#kpis span{font-size:13px}nav button{padding:10px 13px}}
+</style>
+<header><div class="wrap">
+  <h1>Production monitor</h1><p class="co">Naturub Accessories Egypt (Pvt) Ltd</p>
+  <div id="kpis"></div>
+  <nav role="tablist" id="nav"><button role="tab" data-tab="floor">Floor</button><button role="tab" data-tab="results">Results</button><button role="tab" data-tab="stops">Stop time</button><button role="tab" data-tab="ops">Operators</button><button role="tab" data-tab="att">Attendance</button><button role="tab" data-tab="machines">Machines</button></nav>
+</div></header>
+<div id="note" hidden><div class="wrap row"><span id="noteText" style="flex:1 1 240px"></span><button id="exitSample" hidden>Leave sample</button></div></div>
+<main class="wrap">
+
+<style>
+.tools{margin-bottom:18px}.tools>*{width:auto}.tools input[type=search]{flex:1 1 170px;max-width:280px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}.key i{display:inline-block;width:18px;height:10px;margin-inline-end:6px;border-radius:2px}
+.s-run{background:var(--run)}.s-brk{background:var(--brk)}.s-knot{background:var(--knot)}.s-oth{background:var(--oth)}
+.grp{margin-top:24px}.grp>div:first-child{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.mc{display:grid;grid-template-columns:150px minmax(0,1fr) 112px 330px;gap:8px 16px;align-items:center;padding-block:14px;border-bottom:1px solid var(--line)}
+.mc .id button{font:700 24px/1.1 "Barlow Condensed",sans-serif;min-height:32px;text-decoration:none}
+.mc .id small,.mc .m small{display:block;color:var(--soft);font-size:14px;line-height:1.3}
+.mc .m{text-align:end}.mc .m b{font:700 28px/1 "Barlow Condensed",sans-serif}
+.st{font-weight:600;font-size:15px;margin-bottom:5px}.st.brk{color:var(--brkt)}
+.tape{position:relative;height:26px;background:var(--fill);border-radius:3px;overflow:hidden}
+.tape i{position:absolute;top:0;bottom:0}
+.tape i.s-run{background-image:repeating-linear-gradient(90deg,#0002 0 1px,#0000 1px 5px),linear-gradient(#fff3 0 3px,#0000 3px 23px,#0002 23px)}
+.tape u{position:absolute;top:0;bottom:0;width:2px;background:var(--bg)}
+.tape em{position:absolute;inset-block:0;border:2px dashed var(--ink);opacity:.7}
+.ax{position:relative;height:18px;font-size:13px;color:var(--soft)}.ax span{position:absolute;transform:translateX(-50%);white-space:nowrap}.ax span:first-child{transform:none}.ax span:last-child{transform:translateX(-100%)}
+.act{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.act button{padding:8px 7px;flex:1 1 auto;font-size:15px}
+.act button i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:7px}
+.empty{background:var(--fill);padding:clamp(24px,5vw,56px);border-radius:8px}.empty p{max-width:58ch;margin:10px 0 20px}.empty .tape{margin-bottom:24px;height:44px}
+@media(max-width:1000px){.mc{grid-template-columns:minmax(0,1fr) auto}.mc .m{grid-area:1/2}.mc .t,.mc .act{grid-column:1/-1}.mc .act{justify-content:stretch}}
+</style>
+<section id="floor">
+  <div class="row tools" id="tools"><select id="fType" aria-label="Machine type"></select><select id="fState" aria-label="Status"><option value="">Any status</option><option value="run">Running</option><option value="brk">Breakdown</option><option value="knot">Beam knotting</option><option value="oth">Other stop</option><option value="none">Not started</option></select><input id="fText" type="search" placeholder="Find machine, article or operator" aria-label="Find machine, article or operator"></div>
+  <div class="key" id="key"><span><i class="s-run"></i>Running</span><span><i class="s-brk"></i>Breakdown</span><span><i class="s-knot"></i>Beam knotting</span><span><i class="s-oth"></i>Other stop</span></div>
+  <div id="board"></div>
+</section>
+
+<style>
+.pick{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:22px}.pick label{flex:0 1 180px;font-size:15px}.pick .sp{flex:1}
+#cps{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0;margin-bottom:28px;align-items:end}
+#cps>div{padding-inline-end:12px}#cps .bar{height:120px;display:flex;align-items:end;margin-bottom:8px}#cps .bar i{display:block;width:100%;background:var(--act);min-height:2px}
+#cps .late .bar i{background:var(--line)}#cps .big{font-size:36px}#cps span{display:block;font-size:15px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:10px 12px;text-align:end;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600;font-size:14px;vertical-align:bottom;border-bottom:2px solid var(--ink)}
+th:first-child,td:first-child{text-align:start;padding-inline-start:0}td small{display:block;color:var(--soft);font-size:13px}
+tr.sum td{font-weight:600;background:var(--fill)}tr.sum td:first-child{padding-inline-start:8px}td.man::after{content:" ✎";color:var(--soft)}
+.sec{margin-top:36px}.sec h3{margin-bottom:6px}
+.stopk{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:24px}.stopk>div{border-top:10px solid;padding-top:10px}.stopk .big{font-size:40px}
+@media(max-width:600px){.pick label{flex:1 1 44%}.pick .sp{display:none}.pick button{flex:1 1 auto}#cps{grid-template-columns:repeat(3,1fr)}#cps .big{font-size:25px}#cps span{font-size:13px}#cps .bar{height:80px}.stopk .big{font-size:28px}th,td{padding:9px 8px;font-size:14px}.scroll td:first-child,.scroll th:first-child{position:sticky;inset-inline-start:0;background:var(--bg);max-width:34vw;white-space:normal}}
+</style>
+<section id="results" hidden>
+  <div class="pick"><label>Production date<input type="date" id="rDate"></label><label>Shift<select id="rShift"><option value="D">Day, 7 am to 7 pm</option><option value="N">Night, 7 pm to 7 am</option><option value="B">Day and night</option></select></label><label>Show<select id="rMode"><option value="each">Each period</option><option value="cum">Running total</option></select></label><span class="sp"></span><button id="btnHours" class="main">Enter running hours</button><button id="btnCsv">Download CSV</button><button id="btnCopy">Copy table</button></div>
+  <h2 id="rTitle"></h2><p class="soft" id="rSub" style="margin:6px 0 20px"></p>
+  <div id="cps"></div>
+  <h3>Actual output by machine, metres</h3><p class="soft">After shrinkage, all tapes together. ✎ marks hours typed in by hand.</p>
+  <div class="scroll"><table id="tOut"></table></div>
+  <div class="sec"><h3>Running and stopped time, hours and minutes</h3><div class="scroll"><table id="tTime"></table></div></div>
+</section>
+
+<section id="stops" hidden>
+  <div class="pick"><label>Production date<input type="date" id="sDate"></label><label>Period<select id="sScope"><option value="D">Day shift</option><option value="N">Night shift</option><option value="B">Day and night</option><option value="W">Whole week, from Saturday</option></select></label><label>Stop type<select id="sKind"><option value="">All stops</option><option value="brk">Breakdown</option><option value="knot">Beam knotting</option><option value="oth">Other stop</option></select></label></div>
+  <div class="stopk" id="sTot"></div>
+  <div class="scroll"><table id="tStops"></table></div>
+</section>
+
+<style>
+#tAlloc td:first-child{width:44px}#tAlloc td{text-align:start}#tAlloc th{text-align:start}#tAlloc select{min-width:170px}#tAlloc input{width:22px;min-height:22px;height:22px;accent-color:var(--act);display:block}#tAlloc label{padding:10px 8px 10px 0}
+#give{background:var(--fill);padding:12px 14px;border-radius:6px;margin-block:4px 12px}#give select{width:auto;flex:0 1 240px}.need{color:var(--brkt);font-weight:600}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-inline-end:7px}.s-off{background:var(--line)}
+@media(max-width:600px){#tAlloc td:first-child,#tAlloc th:first-child{position:static}#tAlloc thead th:not(:first-child){display:none}#tAlloc tr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--line);padding-block:8px}#tAlloc td,#tAlloc th{border:0;padding:2px 0;white-space:normal}#tAlloc td:nth-child(4){grid-column:2/-1;padding-top:6px}#tAlloc td[colspan]{grid-column:1/-1;width:auto}}
+</style>
+<section id="ops" hidden>
+  <div class="pick"><label>Production date<input type="date" id="aDate"></label><label>Shift<select id="aShift"><option value="D">Day, 7 am to 7 pm</option><option value="N">Night, 7 pm to 7 am</option></select></label><label>Machines<select id="aShow"><option value="run">Running now</option><option value="need">Without operator</option><option value="all">All machines</option></select></label><label id="aFromL">Change applies<select id="aFrom"><option value="start">From start of shift</option><option value="now">From now on</option></select></label><span class="sp"></span><button id="aCopy">Copy last allocation</button></div>
+  <h2 id="aTitle"></h2><p class="soft" id="aSub" style="margin:6px 0 14px"></p>
+  <div class="row" id="give"><span id="giveN" style="flex:1 1 170px"></span><select id="giveOp" aria-label="Operator for ticked machines"></select><button class="main" id="giveBtn">Allocate</button></div>
+  <div class="scroll"><table id="tAlloc"></table></div>
+  <div class="sec"><h3>Output by operator</h3><p class="soft">Time and metres of the machines each operator had during this shift.</p><div class="scroll"><table id="tOpOut"></table></div></div>
+  <div class="sec"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Operator list</h3><button class="main" id="btnOp">Add operator</button></div><div class="scroll"><table id="tOps"></table></div></div>
+</section>
+
+<style>
+#tAtt td:nth-child(2),#tAtt th:nth-child(2){text-align:start}#tAtt input{width:128px}#tAtt button,.chipb{padding:6px 14px;margin-inline-end:6px}#tAtt button[aria-pressed=true]{background:var(--act);color:var(--onact)}#tAtt button.ab[aria-pressed=true]{background:light-dark(#b42318,#ff8b80);color:light-dark(#fff,#2b0502)}
+#tWeek td:not(:first-child),#tWeek th:not(:first-child){text-align:center}
+@media(max-width:700px){#tAtt thead{display:none}#tAtt tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;border-bottom:1px solid var(--line);padding-block:12px}#tAtt td{border:0;padding:0;text-align:start;position:static;max-width:none}#tAtt td:first-child,#tAtt td:nth-child(2),#tAtt td[colspan]{grid-column:1/-1}#tAtt td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(--soft)}#tAtt input{width:100%}#tAtt td:nth-child(2) button{min-width:110px}#tAtt td:last-child:empty{display:none}}
+</style>
+<section id="att" hidden>
+  <div class="pick"><label>Production date<input type="date" id="tDate"></label><label>Shift<select id="tShift"><option value="D">Day, 7 am to 7 pm</option><option value="N">Night, 7 pm to 7 am</option></select></label><label>Operators<select id="tShow"><option value="due">Usual on this shift</option><option value="all">All operators</option></select></label><span class="sp"></span><button id="tNext" hidden></button><button id="tAll">Mark the rest present</button></div>
+  <h2 id="tTitle"></h2><p class="soft" id="tSub" style="margin:6px 0 14px"></p>
+  <div class="scroll"><table id="tAtt"></table></div>
+  <div class="sec"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 id="wTitle"></h3><button id="tCsv">Download CSV</button></div><p class="soft">D is day shift, N is night shift, A is absent. Hours are from time in to time out.</p><div class="scroll"><table id="tWeek"></table></div></div>
+</section>
+
+<section id="machines" hidden>
+  <div class="row" style="justify-content:space-between;margin-bottom:16px"><h2>Machines</h2><button class="main" id="btnAdd">Add machines</button></div>
+  <div class="scroll"><table id="tMach"></table></div>
+  <div class="sec"><h3>How output is worked out</h3><p style="max-width:70ch;margin-top:8px">Loom metres per tape = running time ÷ time taken to make 100 cm. Multiply by efficiency and by the number of tapes. The tape is stretched on the machine and compacts when released, so actual output = loom metres × shrink %. If 100 cm comes back to 40 cm, the shrink % is 40 and actual output is 40% of loom metres. A braiding machine always counts as one output.</p><p class="soft" style="max-width:70ch;margin-top:8px">Changing tapes, time or shrink % affects output from that moment. Earlier output keeps the old settings.</p></div>
+</section>
+</main>
+
+<style>
+dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100% - 24px);overflow:auto;border:0;border-radius:10px;background:var(--bg);color:var(--ink);padding:22px}
+dialog::backdrop{background:#031014a8}dialog h2{font-size:28px;margin-bottom:14px}
+.f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.f .w{grid-column:1/-1}
+.end{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:20px}.err{color:var(--brkt);font-weight:500;margin-top:12px}
+.calc{background:var(--fill);padding:12px 14px;border-radius:6px}
+fieldset{border:0;margin:0;padding:0}legend{font-weight:500;padding:0;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips label{position:relative}.chips input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.chips span{display:block;padding:9px 14px;border:1px solid var(--line);border-radius:6px}.chips input:checked+span{background:var(--act);color:var(--onact)}.chips input:focus-visible+span{outline:3px solid var(--knot);outline-offset:2px}
+.ev{display:grid;grid-template-columns:minmax(0,1fr) 235px auto;gap:8px;align-items:center;padding-block:10px;border-bottom:1px solid var(--line)}
+#toast{position:fixed;inset-inline:16px;bottom:16px;margin:auto;width:fit-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:10px 12px 10px 18px;border-radius:8px;display:flex;gap:12px;align-items:center;z-index:5}#toast button{background:none;border-color:currentColor;min-height:38px;padding:4px 12px}
+@media(max-width:520px){.f{grid-template-columns:minmax(0,1fr)}.ev{grid-template-columns:minmax(0,1fr) auto}.ev div{grid-column:1/-1}}
+</style>
+<dialog id="dStop"><form method="dialog"><h2 id="stTitle"></h2><div class="f">
+  <fieldset class="w"><legend>Reason</legend><div class="chips" id="stReasons"></div></fieldset>
+  <label class="w">Note<input id="stNote" maxlength="120" autocomplete="off"></label>
+  <label>Stopped at<input type="time" id="stTime"><small>Leave empty for now</small></label>
+  <label>Your name<input id="stBy" maxlength="40"></label></div><p class="err" id="stErr"></p>
+  <div class="end"><button type="button" data-close>Cancel</button><button class="main" id="stSave"></button></div></form></dialog>
+
+<dialog id="dMach"><form method="dialog"><h2 id="mTitle"></h2><div class="f">
+  <label>Machine number<input id="mCode" maxlength="24" autocomplete="off" placeholder="JQ-01"></label>
+  <label>Type<select id="mType"></select></label>
+  <label class="w" id="mQtyL">How many machines with these settings<input id="mQty" type="number" inputmode="numeric" min="1" max="60" step="1"><small id="mQtyH"></small></label>
+  <label id="mTapesL">Number of tapes<input id="mTapes" type="number" inputmode="numeric" min="1" max="200" step="1"></label>
+  <label>Article running<input id="mArt" maxlength="60" autocomplete="off"></label>
+  <label class="w">Work out speed from<select id="mMode"><option value="sec">time taken to make 100 cm</option><option value="picks">rpm and picks per cm</option><option value="mph">metres per hour, one tape</option></select></label>
+  <label data-m="sec">Time to make 100 cm, minutes<input id="mMin" type="number" inputmode="numeric" min="0" step="any"></label>
+  <label data-m="sec">and seconds<input id="mSec" type="number" inputmode="decimal" min="0" step="any"></label>
+  <p class="hint w" data-m="sec">Time 100 cm of one tape on the machine, before it is released. All tapes run together.</p>
+  <label data-m="picks">Speed, rpm<input id="mRpm" type="number" inputmode="decimal" min="0" step="any"></label>
+  <label data-m="picks"><span id="mDenL">Picks per cm</span><input id="mDen" type="number" inputmode="decimal" min="0" step="any"></label>
+  <label data-m="mph" class="w">Metres per hour, one tape<input id="mMph" type="number" inputmode="decimal" min="0" step="any"></label>
+  <label class="w">Shrink %, as shown on the machine<input id="mRet" type="number" inputmode="decimal" min="0.1" max="100" step="any"><small>The length 100 cm comes back to after release. 40 cm is 40%. No shrinkage is 100%.</small></label>
+  <label class="w">Efficiency while running, %<input id="mEff" type="number" inputmode="decimal" min="1" max="100" step="any"><small>For short stops nobody records. 100 if unsure.</small></label>
+  <p class="calc w" id="mCalc"></p></div><p class="err" id="mErr"></p>
+  <div class="end"><button type="button" id="mOff" style="margin-inline-end:auto"></button><button type="button" data-close>Cancel</button><button class="main">Save</button></div></form></dialog>
+
+<dialog id="dOp"><form method="dialog"><h2 id="oTitle"></h2><div class="f">
+  <label class="w">Name<input id="oName" maxlength="60" autocomplete="off"></label>
+  <label>Employee number<input id="oNo" maxlength="20" autocomplete="off"></label>
+  <label>Usual shift<select id="oShift"><option value="D">Day</option><option value="N">Night</option><option value="">Both</option></select></label>
+  <label class="w">Main machine type<select id="oType"></select></label></div><p class="err" id="oErr"></p>
+  <div class="end"><button type="button" id="oOff" style="margin-inline-end:auto"></button><button type="button" data-close>Cancel</button><button id="oMore" value="more">Save and add another</button><button class="main" value="save">Save</button></div></form></dialog>
+
+<dialog id="dHours"><form method="dialog"><h2>Enter running hours</h2><div class="f">
+  <label class="w">Machine<select id="hM"></select></label>
+  <label>Production date<input type="date" id="hDate"><small>A night shift belongs to the date it starts</small></label>
+  <label>Period<select id="hWin"></select></label>
+  <label>Running hours<input id="hRun" type="number" inputmode="decimal" min="0" step="any"><small>Example: 3.5 is 3 h 30 min</small></label>
+  <label>Breakdown hours<input id="hBrk" type="number" inputmode="decimal" min="0" step="any"></label>
+  <label>Beam knotting hours<input id="hKnot" type="number" inputmode="decimal" min="0" step="any"></label>
+  <label>Your name<input id="hBy" maxlength="40"></label>
+  <p class="calc w" id="hCalc"></p></div><p class="err" id="hErr"></p>
+  <div class="end"><button type="button" id="hDel" style="margin-inline-end:auto">Go back to timer</button><button type="button" data-close>Cancel</button><button class="main">Save hours</button></div></form></dialog>
+
+<dialog id="dLog"><h2 id="lTitle"></h2><p class="soft">This production week. Correct a time or remove a wrong entry.</p><div id="lList"></div><p class="err" id="lErr"></p><div class="end"><button id="lEdit">Machine settings</button><button id="lHours">Enter hours</button><button class="main" data-close>Done</button></div></dialog>
+<div id="toast" role="status" hidden><span></span><button hidden></button></div>
+
+<script>
+{
+/* ---------- time: everything is in Cairo time ---------- */
+const TZ='Africa/Cairo',H=36e5,DAY=864e5,offC=new Map();
+const F=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'});
+const off=ms=>{const k=Math.floor(ms/H);if(!offC.has(k)){const b=k*H,p={};for(const x of F.formatToParts(b))p[x.type]=+x.value;offC.set(k,Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute)-b)}return offC.get(k)};
+const at=(d,h,mi=0)=>{const [y,m,dd]=d.split('-').map(Number),u=Date.UTC(y,m-1,dd,h,mi);return u-off(u-off(u))};
+const wall=ms=>new Date(ms+off(ms)).toISOString();
+const addD=(d,n)=>new Date(Date.parse(d+'T00:00Z')+n*DAY).toISOString().slice(0,10);
+const prod=ms=>{const x=new Date(ms+off(ms)-7*H);return{d:x.toISOString().slice(0,10),s:x.getUTCHours()<12?'D':'N'}};
+const weekOf=d=>addD(d,-((new Date(d+'T00:00Z').getUTCDay()+1)%7));
+const weekAt=ms=>weekOf(prod(ms).d),wkA=w=>at(w,7),wkB=w=>at(addD(w,7),7);
+const EDGE={D:[7,11,16,19],N:[19,23,28,31]};
+const h12=h=>{h%=24;return(h%12||12)+(h<12?' am':' pm')};
+const wins=(d,s)=>s==='B'?[...wins(d,'D'),...wins(d,'N')]:[0,1,2].map(i=>({d,s,i,k:d+s+i,a:at(d,EDGE[s][i]),b:at(d,EDGE[s][i+1]),from:h12(EDGE[s][i]),to:h12(EDGE[s][i+1])}));
+const clock=ms=>{const w=wall(ms),h=+w.slice(11,13);return(h%12||12)+':'+w.slice(14,16)+(h<12?' am':' pm')};
+const dName=(d,o={weekday:'short',day:'numeric',month:'short'})=>new Date(d+'T12:00Z').toLocaleDateString('en-GB',{...o,timeZone:'UTC'});
+const hm=ms=>{const m=Math.round(ms/6e4);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')};
+const hmT=ms=>{const m=Math.round(ms/6e4);return m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'')};
+const num=x=>Math.round(x).toLocaleString('en-US');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=i=>document.getElementById(i);
+
+/* ---------- rules of the factory ---------- */
+const TYPES={jacquard:'Jacquard',loom:'Loom',knitted:'Knitted',braiding:'Braiding'};
+const ST={run:'Running',brk:'Breakdown',knot:'Beam knotting',oth:'Other stop',off:'Not started'};
+const REASON={brk:['Mechanical','Electrical','Needle or hook','Jacquard head','Other'],knot:['New beam','Broken warp','Article change'],oth:['No order','No yarn','No operator','Article change','Power cut','Cleaning']};
+const specOf=m=>({tp:m.type==='braiding'?1:m.tapes||1,mode:m.mode||'picks',rpm:m.rpm||0,den:m.den||0,mph:m.mph||0,ret:m.ret||100,sec:m.sec||0,eff:m.eff||100,art:m.art||''});
+/* metres for a running time in ms: loom length and length after shrinkage */
+/* seconds to make 100 cm of one tape, whatever way the speed was entered */
+const per100=sp=>{const x=metres({...sp,tp:1,eff:100},H).loom;return x?3600/x:0};
+const msT=x=>{x=Math.round(x);return x<60?x+' s':Math.floor(x/60)+' min'+(x%60?' '+x%60+' s':'')};
+const metres=(sp,ms)=>{if(!sp)return{loom:0,out:0};const hr=ms/H,one=sp.mode==='sec'?(sp.sec>0?3600*hr/sp.sec:0):sp.mode==='mph'?sp.mph*hr:sp.den>0?sp.rpm*60*hr/sp.den/100:0,loom=one*sp.eff/100*sp.tp;return{loom,out:loom*sp.ret/100}};
+const spans=(m,w,now)=>{const L=logs[w]?.[m.id],c=L?L.carry:(m.st&&m.st.t<wkA(w)?m.st:null),ev=[...(c?[c]:[]),...(L?.ev||[])],end=Math.min(wkB(w),now);return ev.map((e,i)=>({...e,i:c?i-1:i,a:Math.max(e.t,wkA(w)),b:i+1<ev.length?ev[i+1].t:end,open:i+1===ev.length&&now<=wkB(w)})).filter(x=>x.b>x.a&&x.s!=='off')};
+const calc=(m,win,now,sp=spans(m,weekOf(win.d),now))=>{const r={run:0,brk:0,knot:0,oth:0,none:0,loom:0,out:0,man:null,segs:[]},el=Math.max(0,Math.min(win.b,now)-win.a),x=logs[weekOf(win.d)]?.[m.id]?.man?.[win.k];
+  if(x){r.man=x;let p=win.a;for(const k of['run','brk','knot']){r[k]=x[k]*H;if(r[k])r.segs.push({s:k,a:p,b:p+=r[k]})}Object.assign(r,metres(x.spec,r.run));r.none=Math.max(0,win.b-win.a-r.run-r.brk-r.knot);return r}
+  for(const s of sp){const a=Math.max(s.a,win.a),b=Math.min(s.b,win.b,now);if(b<=a)continue;r[s.s]+=b-a;r.segs.push({s:s.s,a,b});if(s.s==='run'){const q=metres(s.spec,b-a);r.loom+=q.loom;r.out+=q.out}}
+  r.none=Math.max(0,el-r.run-r.brk-r.knot-r.oth);return r};
+const add=(...rs)=>{const o={run:0,brk:0,knot:0,oth:0,none:0,loom:0,out:0};for(const r of rs)for(const k in o)o[k]+=r[k];return o};
+/* when the present status began, looking past settings changes */
+const since=m=>{const L=logs[weekAt(Date.now())]?.[m.id],e=[...(L?.carry?[L.carry]:[]),...(L?.ev||[])];let c=cur(m);for(let i=e.length-1;i>=0&&e[i].s===c.s;i--)c=e[i];return c.t};
+const cur=m=>{const L=logs[weekAt(Date.now())]?.[m.id];return L?.ev?.at(-1)||(L?L.carry:m.st)||null};
+
+/* ---------- state and storage ---------- */
+let noAcc=false,db=null,real=null,downloads=null,canWrite=true,sample=false,ready=false,machines=[],logs={},subs={},alloc={},attend={},operators=[],ticks=new Set(),canAlloc=true,realE=true,unM=null,unO=null,timer=0,ui={tab:'floor'};
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const note=(t,s)=>{$('note').hidden=!t;$('noteText').textContent=t||'';$('exitSample').hidden=!s};
+const logRef=(w,id)=>db.doc('weeks/'+w+'/log/'+id);
+const dead=e=>{clearTimeout(timer);note(e.code==='resource_exhausted'?'Too many requests. Wait a minute, then reopen the page.':'The connection to saved data was lost. Reopen the page to continue.');ready=false;draw()};
+const watch=w=>{if(!db||subs[w])return;logs[w]=logs[w]||{};subs[w]=db.collection('weeks/'+w+'/log').onSnapshot(s=>{const o={};for(const d of s.docs)o[d.id]=d.data();logs[w]=o;draw()},dead);subs['a'+w]=db.collection('alloc/'+w+'/shifts').onSnapshot(s=>{for(const d of s.docs)alloc[d.id]=d.data().m||{};draw()},dead);subs['t'+w]=db.collection('attend/'+w+'/shifts').onSnapshot(s=>{for(const d of s.docs)attend[d.id]=d.data().a||{};draw()},dead)};
+const connect=d=>{db=d;for(const k in subs)subs[k]();unM?.();unO?.();subs={};logs={};alloc={};attend={};operators=[];ticks.clear();machines=[];unO=db.collection('operators').onSnapshot(s=>{operators=s.docs.map(x=>({...x.data(),id:x.id})).sort((a,b)=>a.name.localeCompare(b.name));draw()},dead);ready=false;clearTimeout(timer);
+  timer=setTimeout(()=>note('Saved data cannot be reached yet. Check the internet connection; this page keeps trying.'),10000);
+  unM=db.collection('machines').onSnapshot(s=>{machines=s.docs.map(x=>({...x.data(),id:x.id})).sort((a,b)=>Object.keys(TYPES).indexOf(a.type)-Object.keys(TYPES).indexOf(b.type)||String(a.code).localeCompare(b.code,'en',{numeric:true}));if(!s.metadata.fromCache){clearTimeout(timer);ready=true;note(sample?'Sample machines and figures. Nothing here is saved.':'',sample)}draw()},dead);
+  watch(weekAt(Date.now()));watch(weekOf($('rDate').value));watch(weekOf($('sDate').value));watch(weekOf($('aDate').value));watch(weekOf($('tDate').value))};
+const deep=(a,b)=>{const o={...a};for(const k in b)o[k]=b[k]&&o[k]&&typeof b[k]==='object'&&typeof o[k]==='object'&&!Array.isArray(b[k])?deep(o[k],b[k]):b[k];return o};
+const memDb=seed=>{const D=new Map(Object.entries(seed)),L=new Set(),snap=(p,v)=>({id:p.split('/').pop(),exists:!!v,data:()=>v&&structuredClone(v),metadata:{fromCache:false}}),
+  list=c=>({docs:[...D].filter(([p])=>p.startsWith(c+'/')&&!p.slice(c.length+1).includes('/')).map(([p,v])=>snap(p,v)),metadata:{fromCache:false}}),fire=()=>L.forEach(f=>f());
+  let n=0;const doc=p=>({id:p.split('/').pop(),get:async()=>snap(p,D.get(p)),set:async v=>{D.set(p,structuredClone(v));fire()},update:async v=>{if(!D.has(p))throw{code:'invalid_argument'};D.set(p,deep(D.get(p),structuredClone(v)));fire()}});
+  return{doc,collection:c=>({doc:i=>doc(c+'/'+(i||'n'+(++n)+Date.now())),onSnapshot(f){const g=()=>f(list(c));L.add(g);queueMicrotask(g);return()=>L.delete(g)}})}};
+
+/* Change one machine's week, then keep "current state" and later weeks in step. */
+const busy=new Set();
+const change=async(m,w,fn)=>{if(busy.has(m.id))throw Error('Still saving the last entry. Try again in a moment.');busy.add(m.id);try{
+  const cw=weekAt(Date.now()),s=await logRef(w,m.id).get(),ms=(await db.doc('machines/'+m.id).get()).data(),st=ms?.st||null;
+  const L=s.exists?structuredClone(s.data()):{carry:st&&st.t<wkA(w)?st:null,ev:[],man:{}};
+  if(!s.exists&&st&&st.t<wkA(w))for(let x=addD(weekAt(st.t),7),i=0;x<w&&i<60;x=addD(x,7),i++){if(!(await logRef(x,m.id).get()).exists)await logRef(x,m.id).set({carry:st,ev:[],man:{}})}
+  fn(L);await logRef(w,m.id).set(L);
+  let last=L.ev.at(-1)||L.carry||null;
+  for(let x=addD(w,7);x<=cw;x=addD(x,7)){const n=await logRef(x,m.id).get(),N=n.exists?structuredClone(n.data()):null;if(N){N.carry=last;await logRef(x,m.id).set(N);last=N.ev.at(-1)||last}else if(x<cw)await logRef(x,m.id).set({carry:last,ev:[],man:{}})}
+  await db.doc('machines/'+m.id).update({st:last});
+}finally{busy.delete(m.id)}};
+const why=e=>e instanceof Error?e.message:e?.code==='quota_exceeded'?'The storage is full. Old records must be removed first.':e?.code==='invalid_argument'?'You can view this page but not save. Ask the supervisor to change your role.':'Could not save. Check the connection and try again.';
+const mark=(m,s,{t=Date.now(),r='',n='',by=store.get('name')||'',spec}={})=>change(m,weekAt(t),L=>{const p=L.ev.at(-1)||L.carry;if(p&&t<=p.t)throw Error('This machine already has an entry at '+clock(p.t)+'. Choose a later time.');L.ev.push({t,s,r,n,by,spec:spec||specOf(m)})});
+const undo=(m,w)=>change(m,w,L=>{L.ev.pop()});
+
+let tt=0;const toast=(t,b,f)=>{const e=$('toast'),x=e.lastElementChild;e.firstElementChild.textContent=t;x.hidden=!b;x.textContent=b||'';x.onclick=async()=>{e.hidden=true;try{await f()}catch(q){toast(why(q))}};e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,8000)};
+
+/* ---------- operators ---------- */
+/* One record per shift: each machine holds a list of {o: operator id, t: from when}. */
+const opName=id=>operators.find(o=>o.id===id)?.name||(id?'Unknown operator':'');
+const opList=(m,k)=>alloc[k]?.[m.id]||[];
+const opAt=(m,t)=>{const p=prod(t);return opList(m,p.d+p.s).filter(e=>e.t<=t).at(-1)?.o||''};
+const opNames=(m,ks)=>[...new Set(ks.flatMap(k=>opList(m,k)).map(e=>e.o).filter(Boolean))].map(opName).join(', ');
+const allocate=async(ids,o,d,s,from)=>{const ref=db.doc('alloc/'+weekOf(d)+'/shifts/'+d+s),q=await ref.get(),old=q.exists?q.data().m||{}:{},a=at(d,EDGE[s][0]),now=Date.now(),t=from==='now'&&now>a?now:a,ch={};
+  for(const id of ids){const keep=(old[id]||[]).filter(e=>e.t<t);ch[id]=keep.at(-1)?.o===o?keep:[...keep,{o,t}]}
+  if(q.exists)await ref.update({m:ch});else await ref.set({m:ch})};
+/* Share a machine's shift between the operators who had it. Typed hours are shared by time. */
+const byOp=(d,s,now)=>{const R=new Map();for(const m of machines){const ev=opList(m,d+s),A=at(d,EDGE[s][0]),Z=at(d,EDGE[s][3]),iv=[...(ev[0]?.t===A?[]:[{o:'',t:A}]),...ev];
+  iv.forEach((e,i)=>{const b=iv[i+1]?.t??Z,rs=[];for(const x of wins(d,s)){const lo=Math.max(x.a,e.t),hi=Math.min(x.b,b);if(hi<=lo)continue;const full=calc(m,x,now);if(full.man){const q=add(full),f=(hi-lo)/(x.b-x.a);for(const k in q)q[k]*=f;rs.push(q)}else rs.push(calc(m,{...x,a:lo,b:hi},now))}
+    const t=add(...rs);if(!e.o&&!(t.run+t.brk+t.knot+t.oth))return;const g=R.get(e.o)||{ms:new Set(),t:add()};g.ms.add(m.code);g.t=add(g.t,t);R.set(e.o,g)})}
+  return[...R].map(([o,g])=>({o,...g})).sort((a,b)=>!a.o-!b.o||b.t.out-a.t.out)};
+const opOpts=(sel,s,first,k)=>{const L=operators.filter(o=>!o.gone||o.id===sel),op=o=>`<option value="${esc(o.id)}" ${o.id===sel?'selected':''}>${esc(o.name)}${o.no?' ('+esc(o.no)+')':''}${k?attTag(o.id,k):''}</option>`,here=L.filter(o=>k&&attOf(o.id,k)?.s==='P');if(here.length){const rest=L.filter(o=>!here.includes(o));return`<option value="">${first}</option><optgroup label="Present">${here.map(op).join('')}</optgroup>${rest.length?`<optgroup label="Not marked present">${rest.map(op).join('')}</optgroup>`:''}`}const a=L.filter(o=>!o.shift||o.shift===s),b=L.filter(o=>o.shift&&o.shift!==s);return`<option value="">${first}</option>`+(a.length?`<optgroup label="${s==='D'?'Day':'Night'} shift">${a.map(op).join('')}</optgroup>`:'')+(b.length?`<optgroup label="Other shift">${b.map(op).join('')}</optgroup>`:'')};
+
+/* ---------- attendance: one record per shift, a: {operator id: {s:'P'|'A', in, out, by}} ---------- */
+const attOf=(id,k)=>attend[k]?.[id]||null;
+const shiftEdge=(d,s)=>[at(d,EDGE[s][0]),at(d,EDGE[s][3])];
+const saveAtt=async(d,s,ch)=>{const ref=db.doc('attend/'+weekOf(d)+'/shifts/'+d+s);if((await ref.get()).exists)await ref.update({a:ch});else await ref.set({a:ch})};
+const worked=(x,d,s,now)=>{if(x?.s!=='P')return 0;const Z=shiftEdge(d,s)[1];return Math.max(0,(x.out||Math.min(now,Z))-x.in)};
+const attTime=(v,d,s)=>{const[A,Z]=shiftEdge(d,s),[h,mi]=v.split(':').map(Number);for(const q of[d,addD(d,1)]){const t=at(q,h,mi);if(t>=A-3*H&&t<Z+3*H)return t}throw Error('That time is outside this shift.')};
+const attTag=(id,k)=>{const x=attOf(id,k);return x?.s==='A'?', absent':''};
+
+/* ---------- drawing ---------- */
+const act=()=>machines.filter(m=>!m.gone);
+const draw=()=>{const a=document.activeElement?.id;const now=Date.now(),p=prod(now);kpis(now,p);({floor:drawFloor,results:drawResults,stops:drawStops,ops:drawOps,att:drawAtt,machines:drawMach})[ui.tab](now,p);if(a&&document.activeElement?.id!==a)$(a)?.focus()};
+const kpis=(now,p)=>{const w=wins(p.d,p.s),ms=act(),t=add(...ms.flatMap(m=>w.map(x=>calc(m,x,now)))),n=w.find(x=>x.b>now)||w[2],r=ms.filter(m=>cur(m)?.s==='run').length;
+  $('kpis').innerHTML=`<div><span>${p.s==='D'?'Day':'Night'} shift, ${dName(p.d)}, ${clock(now)}</span><b class="big">${num(t.out)} m</b><span>Actual output so far. Next result at ${n.to}</span></div><div><b class="big">${r} of ${ms.length}</b><span>Running now</span></div><div><b class="big">${hm(t.brk)}</b><span>Breakdown, h:min</span></div><div><b class="big">${hm(t.knot)}</b><span>Beam knotting, h:min</span></div>`};
+const empty=()=>`<div class="empty"><div class="tape"><i class="s-run" style="left:0;width:38%"></i><i class="s-brk" style="left:38%;width:7%"></i><i class="s-run" style="left:45%;width:28%"></i><i class="s-knot" style="left:73%;width:10%"></i><i class="s-run" style="left:83%;width:17%"></i></div><h2>${ready?'Add your machines to begin':noAcc?'No access yet':'Loading machines'}</h2>${ready?`<p>Enter each machine once with its tapes, time to make 100 cm and shrink %. After that the operator only presses Start, Breakdown or Beam knotting.</p><div class="row">${canWrite?'<button class="main" id="eAdd" data-a="add">Add machines</button>':''}<button id="eSample" data-a="sample">Look at a sample first</button></div>`:''}</div>`;
+const drawFloor=(now,p)=>{const w=wins(p.d,p.s),A=w[0].a,Z=w[2].b,pc=x=>((x-A)/(Z-A)*100).toFixed(2),q=$('fText').value.trim().toLowerCase(),ft=$('fType').value,fs=$('fState').value;
+  $('key').hidden=$('tools').hidden=!act().length;if(!act().length){$('board').innerHTML=empty();return}
+  const list=act().filter(m=>{const s=cur(m)?.s||'off';return(!ft||m.type===ft)&&(!fs||(fs==='none'?s==='off':s===fs))&&(!q||(m.code+' '+(m.art||'')+' '+opName(opAt(m,now))).toLowerCase().includes(q))});
+  const dis=!ready||!canWrite?'disabled':'';
+  $('board').innerHTML=Object.keys(TYPES).map(t=>{const g=list.filter(m=>m.type===t);if(!g.length)return'';let sum=0;
+    const rows=g.map(m=>{const c=cur(m),s=c?.s||'off',rs=w.map(x=>calc(m,x,now)),r=add(...rs),sp=specOf(m),id=esc(m.id);sum+=r.out;
+      const btn=(k,l)=>`<button id="b-${k}-${id}" data-a="${k}" data-id="${id}" class="${k==='run'?'go':''}" ${dis}>${k==='run'?'':`<i class="s-${k}"></i>`}${l}</button>`;
+      const no=!metres(sp,H).loom;
+      return`<div class="mc"><div class="id"><button class="link" id="n-${id}" data-a="log" data-id="${id}">${esc(m.code)}</button><small>${sp.tp} ${sp.tp===1?(t==='braiding'?'output':'tape'):'tapes'}${m.art?', '+esc(m.art):''}</small>${opAt(m,now)?`<small><b>${esc(opName(opAt(m,now)))}</b></small>`:s==='run'&&operators.length?'<small class="need" style="color:var(--brkt)">No operator</small>':''}</div>
+      <div class="t"><div class="st ${s}">${ST[s]}${c&&s!=='off'?' for '+hmT(now-since(m)):''}${c?.r&&s!=='run'?', '+esc(c.r.toLowerCase()):''}</div><div class="tape">${rs.flatMap((x,i)=>[...x.segs.map(g=>`<i class="s-${g.s}" style="left:${pc(g.a)}%;width:${((g.b-g.a)/(Z-A)*100).toFixed(2)}%"></i>`),x.man?`<em style="left:${pc(w[i].a)}%;width:${((w[i].b-w[i].a)/(Z-A)*100).toFixed(2)}%"></em>`:'']).join('')}<u style="left:${pc(w[1].a)}%"></u><u style="left:${pc(w[2].a)}%"></u></div></div>
+      <div class="m">${no?`<button class="link" id="z-${id}" data-a="edit" data-id="${id}">Add time</button>`:`<b>${num(r.out)} m</b><small>ran ${hm(r.run)}</small>`}</div>
+      <div class="act">${s!=='run'?btn('run','Start'):''}${s!=='brk'?btn('brk','Breakdown'):''}${s!=='knot'&&t!=='braiding'?btn('knot','Knotting'):''}${s!=='oth'?btn('oth','Other'):''}</div></div>`}).join('');
+    return`<div class="grp"><div><h3>${TYPES[t]}</h3><b>${num(sum)} m</b></div>${rows}</div>`}).join('')||'<p style="margin-top:30px">No machine matches these filters.</p>';
+  const f=$('board').querySelector('.grp .t');if(f)f.insertAdjacentHTML('afterbegin',`<div class="ax">${[...w.map(x=>[x.a,x.from]),[Z,w[2].to]].map(([x,l])=>`<span style="left:${pc(x)}%">${l}</span>`).join('')}</div>`)};
+const report=now=>{const w=wins($('rDate').value,$('rShift').value),cum=$('rMode').value==='cum';watch(weekOf(w[0].d));
+  const has=new Set(Object.keys(logs[weekOf(w[0].d)]||{}));
+  const rows=machines.filter(m=>!m.gone||has.has(m.id)).map(m=>{const c=w.map(x=>calc(m,x,now));return{m,c,t:add(...c)}}).filter(r=>!r.m.gone||r.t.run+r.t.brk+r.t.knot+r.t.oth>0);
+  const vals=c=>{let s=0;return c.map((x,i)=>{if(i%3===0)s=0;s+=x.out;return cum?s:x.out})};return{w,rows,vals,cum}};
+const drawResults=now=>{const{w,rows,vals,cum}=report(now),s=$('rShift').value,d=$('rDate').value,tot=w.map((_,i)=>add(...rows.map(r=>r.c[i]))),T=add(...tot),V=vals(tot),mx=Math.max(1,...V),L=x=>w.length>3?(x.s==='D'?'Day ':'Night ')+x.to:x.to;
+  $('rTitle').textContent=`${num(T.out)} m produced, ${s==='B'?'day and night':s==='D'?'day shift':'night shift'} ${dName(d)}`;
+  $('rSub').textContent=`${num(T.loom)} m on the loom less ${num(T.loom-T.out)} m shrinkage. Machines ran ${hmT(T.run)} and stood ${hmT(T.brk+T.knot+T.oth)}.`;
+  $('cps').innerHTML=w.map((x,i)=>`<div class="${now<x.b?'late':''}"><div class="bar"><i style="height:${V[i]/mx*100}%"></i></div><b class="big">${now<x.a?'–':num(V[i])}</b><span>${cum?'up to':x.from+' to'} ${x.to}</span><span class="soft">${now<x.a?'Not started':now<x.b?'So far':'Closed'}</span></div>`).join('');
+  const td=(r,sum)=>vals(r).map((v,i)=>`<td class="${!sum&&r[i].man?'man':''}">${now<w[i].a&&!r[i].man?'–':num(v)}</td>`).join('');
+  const grp=f=>Object.keys(TYPES).map(t=>{const g=rows.filter(r=>r.m.type===t);return g.length?g.map(f).join('')+f({sum:TYPES[t]+' total',c:w.map((_,i)=>add(...g.map(r=>r.c[i]))),t:add(...g.map(r=>r.t))}):''}).join('')+(rows.length?f({sum:'All machines',c:tot,t:T}):'');
+  const nm=r=>r.sum?`<td>${r.sum}</td>`:`<td>${esc(r.m.code)}<small>${esc(r.m.art||'')}</small></td>`;
+  $('tOut').innerHTML=`<thead><tr><th>Machine</th><th>Tapes</th>${w.map(x=>`<th>${L(x)}</th>`).join('')}<th>Loom metres</th><th>Actual total</th></tr></thead><tbody>${grp(r=>`<tr class="${r.sum?'sum':''}">${nm(r)}<td>${r.sum?'':specOf(r.m).tp}</td>${td(r.c,r.sum)}<td>${num(r.t.loom)}</td><td><b>${num(r.t.out)}</b></td></tr>`)||`<tr><td colspan="7">No machines yet.</td></tr>`}</tbody>`;
+  $('tTime').innerHTML=`<thead><tr><th>Machine</th><th>Running</th><th>Breakdown</th><th>Knotting</th><th>Other stop</th><th>Not recorded</th><th>Running share</th></tr></thead><tbody>${grp(r=>{const e=r.t.run+r.t.brk+r.t.knot+r.t.oth+r.t.none;return`<tr class="${r.sum?'sum':''}">${nm(r)}${['run','brk','knot','oth','none'].map(k=>`<td>${hm(r.t[k])}</td>`).join('')}<td>${e?Math.round(r.t.run/e*100)+'%':'–'}</td></tr>`})}</tbody>`};
+const drawStops=now=>{const d=$('sDate').value,sc=$('sScope').value,k=$('sKind').value,W=weekOf(d);watch(W);const ds=sc==='W'?Array.from({length:7},(_,i)=>addD(W,i)):[d],ws=ds.flatMap(x=>wins(x,sc==='W'?'B':sc)),A=ws[0].a,B=ws.at(-1).b,out=[],T={brk:0,knot:0,oth:0};
+  for(const m of machines){const sp=spans(m,W,now);for(const x of ws){const r=calc(m,x,now,sp);for(const q in T)T[q]+=r[q];if(r.man)for(const q of['brk','knot'])if(r.man[q])out.push({m,s:q,a:x.a,b:x.a+r.man[q]*H,man:x,by:r.man.by,r:'Typed in'})}
+    for(const s of sp){if(s.s==='run')continue;let ms=0;for(const x of ws)if(!logs[W]?.[m.id]?.man?.[x.k])ms+=Math.max(0,Math.min(s.b,x.b,now)-Math.max(s.a,x.a));if(ms>0)out.push({...s,m,ms,a:Math.max(s.a,A),b:Math.min(s.b,B),cut:s.b>B})}}
+  const L=out.filter(x=>!k||x.s===k).sort((a,b)=>b.a-a.a);
+  $('sTot').innerHTML=['brk','knot','oth'].map(q=>`<div style="border-color:var(--${q})"><b class="big">${hm(T[q])}</b><p>${ST[q]}, ${out.filter(x=>x.s===q).length} ${out.filter(x=>x.s===q).length===1?'stop':'stops'}</p></div>`).join('');
+  $('tStops').innerHTML=`<thead><tr><th>Machine</th><th>Stop</th><th>From</th><th>To</th><th>Time lost</th><th>Operator</th><th>Recorded by</th></tr></thead><tbody>${L.slice(0,300).map(x=>`<tr><td>${esc(x.m.code)}</td><td>${ST[x.s]}<small>${esc([x.r,x.n].filter(Boolean).join(', '))}</small></td><td>${x.man?x.man.from:clock(x.a)}<small>${dName(prod(x.a).d)}</small></td><td>${x.man?x.man.to:x.open&&!x.cut?'Still stopped':clock(x.b)}</td><td><b>${hm(x.ms??x.b-x.a)}</b></td><td>${esc(opName(opAt(x.m,x.a))||'–')}</td><td>${esc(x.by)}</td></tr>`).join('')||'<tr><td colspan="7">No stops recorded for this period.</td></tr>'}</tbody>`};
+const drawOps=(now,p)=>{const d=$('aDate').value,s=$('aShift').value,k=d+s,live=k===p.d+p.s,late=at(d,EDGE[s][3])<=now,show=$('aShow').value,can=ready&&canAlloc;watch(weekOf(d));
+  if($('tAlloc').contains(document.activeElement)&&document.activeElement.tagName==='SELECT'||document.activeElement===$('giveOp'))return;
+  const A=act(),last=m=>opList(m,k).at(-1)?.o||'',ran=m=>live?cur(m)?.s==='run':add(...wins(d,s).map(x=>calc(m,x,now))).run>0;
+  $('aShow').options[0].textContent=live?'Running now':'That ran';$('aFromL').hidden=!live;
+  const runs=A.filter(ran),need=runs.filter(m=>!last(m)).length,L=A.filter(m=>show==='all'||(show==='run'?ran(m):!last(m)));
+  for(const t of[...ticks])if(!L.some(m=>m.id===t))ticks.delete(t);
+  $('aTitle').textContent=!runs.length?(late||live?'No machine is running':'Plan this shift'):need?`${need} running ${need===1?'machine has':'machines have'} no operator`:'Every running machine has an operator';if(!live&&runs.length)$('aTitle').textContent=need?`${need} of ${runs.length} machines ran without an operator`:'Every machine that ran had an operator';
+  $('aSub').textContent=`${s==='D'?'Day':'Night'} shift, ${dName(d)}. ${canAlloc?'One operator can have several machines.':'Only supervisors can change this.'}`;
+  $('give').hidden=!canAlloc||!L.length||!operators.length;$('giveN').textContent=ticks.size?`${ticks.size} ${ticks.size===1?'machine':'machines'} ticked`:'Tick machines to allocate them together';const g=$('giveOp').value;$('giveOp').innerHTML=opOpts(g,s,'Choose operator',k);$('giveBtn').disabled=!can||!ticks.size;$('aCopy').disabled=$('btnOp').disabled=!can;
+  $('tAlloc').innerHTML=`<thead><tr><th>${canAlloc?`<label><input type="checkbox" id="tkAll" aria-label="Tick all" ${L.length&&ticks.size===L.length?'checked':''}></label>`:''}</th><th>Machine</th><th>Status</th><th>Operator</th></tr></thead><tbody>${L.map(m=>{const id=esc(m.id),o=last(m),st=cur(m)?.s||'off',ev=opList(m,k),h=ev.slice(0,-1).map((e,i)=>`${opName(e.o)||'No operator'} until ${clock(ev[i+1].t)}`).join(', ');
+    return`<tr><td>${canAlloc?`<label><input type="checkbox" id="tk-${id}" data-tick="${id}" aria-label="Tick ${esc(m.code)}" ${ticks.has(m.id)?'checked':''}></label>`:''}</td><td><b>${esc(m.code)}</b><small>${TYPES[m.type]||''}${m.art?', '+esc(m.art):''}</small></td><td>${live?`<i class="dot s-${st}"></i>${ST[st]}`:ran(m)?'Ran':late?'Did not run':'Planned'}</td><td>${canAlloc?`<select id="op-${id}" data-op="${id}" aria-label="Operator for ${esc(m.code)}" ${can?'':'disabled'}>${opOpts(o,s,'No operator',k)}</select>`:esc(opName(o)||'No operator')}${h?`<small>${esc(h)}</small>`:''}${o&&attOf(o,k)?.s==='A'?'<small class="need" style="color:var(--brkt)">Marked absent</small>':''}</td></tr>`}).join('')||`<tr><td colspan="4">${!A.length?'Add machines first, in the Machines tab.':show==='need'?'Every machine has an operator.':'No running machines. Choose All machines to plan ahead.'}</td></tr>`}</tbody>`;
+  $('tOpOut').innerHTML=`<thead><tr><th>Operator</th><th>Machines</th><th>Running</th><th>Breakdown</th><th>Knotting</th><th>Other stop</th><th>Actual metres</th></tr></thead><tbody>${byOp(d,s,now).map(x=>`<tr><td>${x.o?esc(opName(x.o)):'<span class="need">No operator</span>'}<small>${esc([...x.ms].join(', '))}</small></td><td>${x.ms.size}</td>${['run','brk','knot','oth'].map(q=>`<td>${hm(x.t[q])}</td>`).join('')}<td><b>${num(x.t.out)}</b></td></tr>`).join('')||'<tr><td colspan="7">Nothing recorded for this shift yet.</td></tr>'}</tbody>`;
+  $('tOps').innerHTML=`<thead><tr><th>Name</th><th>Employee number</th><th>Usual shift</th><th>Main type</th><th></th></tr></thead><tbody>${operators.map(o=>`<tr><td>${esc(o.name)}${o.gone?'<small>Not active</small>':''}</td><td>${esc(o.no||'–')}</td><td>${o.shift==='D'?'Day':o.shift==='N'?'Night':'Both'}</td><td>${TYPES[o.type]||'Any'}</td><td>${canAlloc?`<button id="oe-${esc(o.id)}" data-oe="${esc(o.id)}" ${can?'':'disabled'}>Edit</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5">No operators yet. Add the first one.</td></tr>'}</tbody>`};
+const week=now=>{const d=$('tDate').value,W=weekOf(d),ds=Array.from({length:7},(_,i)=>addD(W,i));return{W,ds,rows:operators.map(o=>{let h=0,n=0;const c=ds.map(x=>['D','N'].map(s=>{const a=attOf(o.id,x+s);if(a?.s==='P'){h+=worked(a,x,s,now);n++;return s}return a?.s==='A'?'A':''}).filter(Boolean));return{o,c,h,n}}).filter(r=>!r.o.gone||r.n||r.c.flat().length)}};
+const drawAtt=(now,p)=>{const d=$('tDate').value,s=$('tShift').value,k=d+s,[A,Z]=shiftEdge(d,s),live=k===p.d+p.s,can=ready&&canWrite;watch(weekOf(d));
+  const nx=prod(now+H),soon=nx.d+nx.s!==p.d+p.s&&live;$('tNext').hidden=!soon;$('tNext').textContent=nx.s==='D'?'Go to day shift':'Go to night shift';
+  if($('tAtt').contains(document.activeElement)&&document.activeElement.tagName==='INPUT')return;
+  const L=operators.filter(o=>attOf(o.id,k)||!o.gone&&($('tShow').value==='all'||!o.shift||o.shift===s)),P=L.filter(o=>attOf(o.id,k)?.s==='P').length,ab=L.filter(o=>attOf(o.id,k)?.s==='A').length;
+  $('tTitle').textContent=L.length?`${P} of ${L.length} operators present`:'No operators for this shift';$('tSub').textContent=`${s==='D'?'Day':'Night'} shift, ${dName(d)}. ${ab} absent, ${L.length-P-ab} not marked.`;
+  const far=A-now>3*H;$('tAll').disabled=!can||far||L.length===P+ab;
+  $('tAtt').innerHTML=`<thead><tr><th>Operator</th><th>Attendance</th><th>Time in</th><th>Time out</th><th>Hours</th></tr></thead><tbody>${L.map(o=>{const x=attOf(o.id,k),i=esc(o.id),on=x?.s==='P',D=can&&!far?'':'disabled',tv=t=>t?wall(t).slice(11,16):'';
+    return`<tr><td>${esc(o.name)}<small>${esc([o.no,o.type?TYPES[o.type]:''].filter(Boolean).join(', '))}</small></td><td><button id="tp-${i}" data-t="P" data-id="${i}" aria-pressed="${on}" ${D}>Present</button><button id="ta-${i}" class="ab" data-t="A" data-id="${i}" aria-pressed="${x?.s==='A'}" ${D}>Absent</button></td>${on?`<td data-l="Time in"><input type="time" id="ti-${i}" data-f="in" data-id="${i}" data-v="${tv(x.in)}" value="${tv(x.in)}" aria-label="Time in, ${esc(o.name)}" ${D}></td><td data-l="Time out">${x.out||now>=Z?`<input type="time" id="to-${i}" data-f="out" data-id="${i}" data-v="${tv(x.out)}" value="${tv(x.out)}" aria-label="Time out, ${esc(o.name)}" ${D}>`:`<button id="tl-${i}" data-t="L" data-id="${i}" ${D}>Leaving now</button>`}</td><td data-l="Hours"><b>${hm(worked(x,d,s,now))}</b></td>`:'<td></td><td></td><td></td>'}</tr>`}).join('')||`<tr><td colspan="5">${operators.length?'No operator usually works this shift. Choose All operators.':'Add operators first, in the Operators tab.'}</td></tr>`}</tbody>`;
+  const w=week(now);$('wTitle').textContent=`Week from ${dName(w.W)}`;$('tCsv').hidden=!downloads;
+  $('tWeek').innerHTML=`<thead><tr><th>Operator</th>${w.ds.map(x=>`<th>${dName(x,{weekday:'short'})}<br>${+x.slice(8)}</th>`).join('')}<th>Shifts</th><th>Hours</th></tr></thead><tbody>${w.rows.map(q=>`<tr><td>${esc(q.o.name)}</td>${q.c.map(c=>`<td>${c.map(v=>v==='A'?'<span class="need">A</span>':v).join(' ')||'<span class="soft">–</span>'}</td>`).join('')}<td>${q.n}</td><td><b>${hm(q.h)}</b></td></tr>`).join('')||'<tr><td colspan="10">No operators yet.</td></tr>'}</tbody>`};
+const drawMach=()=>{$('btnAdd').disabled=!ready||!canWrite;$('tMach').innerHTML=`<thead><tr><th>Machine</th><th>Type</th><th>Tapes</th><th>Time for 100 cm</th><th>Entered as</th><th>Shrink %</th><th>Actual m per hour</th><th></th></tr></thead><tbody>${machines.map(m=>{const s=specOf(m);return`<tr><td>${esc(m.code)}<small>${esc(m.gone?'Not in use':m.art||'')}</small></td><td>${TYPES[m.type]||''}</td><td>${s.tp}</td><td>${per100(s)?msT(per100(s)):'Not set'}</td><td>${s.mode==='sec'?'Time':s.mode==='mph'?s.mph+' m/h':s.rpm+' rpm, '+s.den+' per cm'}</td><td>${s.ret}%<small>100 cm gives ${s.ret} cm</small></td><td><b>${num(metres(s,H).out)}</b></td><td><button id="e-${esc(m.id)}" data-a="edit" data-id="${esc(m.id)}" ${ready&&canWrite?'':'disabled'}>Edit</button></td></tr>`}).join('')||'<tr><td colspan="8">No machines yet. Add the first one.</td></tr>'}</tbody>`};
+
+/* ---------- dialogs ---------- */
+let D=null;const val=i=>$(i).value.trim(),n0=i=>Math.max(0,parseFloat($(i).value)||0);
+const byId=id=>machines.find(m=>m.id===id);
+const setV=o=>{for(const k in o)if($(k))$(k).value=o[k]};
+const open=(id,args)=>{D={id,args};if(!$(id).open)$(id).showModal()};
+const openStop=(m,s)=>{$('stTitle').textContent=`${m.code}: ${s==='brk'?'stop for breakdown':s==='knot'?'start beam knotting':'other stop'}`;$('stSave').textContent=s==='knot'?'Start knotting':'Stop machine';$('stReasons').innerHTML=REASON[s].map((r,i)=>`<label><input type="radio" name="stR" id="stR${i}" value="${r}"><span>${r}</span></label>`).join('');setV({stNote:'',stTime:'',stBy:store.get('name')||opName(opAt(m,Date.now()))});$('stErr').textContent='';open('dStop',[m.id,s])};
+const typed=v=>{if(!v)return Date.now();const now=Date.now(),[h,mi]=v.split(':').map(Number),d=wall(now).slice(0,10);let t=at(d,h,mi);if(t>now)t=at(addD(d,-1),h,mi);if(now-t>12*H)throw Error('That time is more than 12 hours ago. Correct it in the machine log instead.');return t};
+$('dStop').querySelector('form').onsubmit=async e=>{e.preventDefault();const[id,s]=D.args,m=byId(id),b=$('stSave');b.disabled=true;try{const t=typed(val('stTime')),by=val('stBy');store.set('name',by);await mark(m,s,{t,by,n:val('stNote'),r:$('dStop').querySelector('[name=stR]:checked')?.value||''});$('dStop').close();toast(`${m.code}: ${ST[s].toLowerCase()} from ${clock(t)}`,'Undo',()=>undo(m,weekAt(t)))}catch(q){$('stErr').textContent=why(q)}b.disabled=false};
+
+const codes=(c,q)=>{const x=c.match(/^(.*?)(\d+)$/);return Array.from({length:q},(_,i)=>i===0?c:x?x[1]+String(+x[2]+i).padStart(x[2].length,'0'):c+'-'+(i+1))};
+const formSpec=()=>({code:val('mCode'),type:$('mType').value,tapes:$('mType').value==='braiding'?1:Math.max(1,Math.round(n0('mTapes'))||1),art:val('mArt'),mode:$('mMode').value,rpm:n0('mRpm'),den:n0('mDen'),mph:n0('mMph'),ret:n0('mRet'),sec:n0('mMin')*60+n0('mSec'),eff:n0('mEff')||100});
+const machUi=()=>{const f=formSpec();$('mTapesL').hidden=f.type==='braiding';$('mDenL').textContent=f.type==='knitted'?'Courses per cm':f.type==='braiding'?'Picks (stitches) per cm':'Picks per cm';for(const e of document.querySelectorAll('[data-m]'))e.hidden=e.dataset.m!==f.mode;
+  const q=Math.min(60,Math.max(1,Math.round(n0('mQty'))||1)),c=codes(f.code||'JQ-01',q);$('mQtyH').textContent=q>1?`Creates ${c[0]} to ${c.at(-1)}`:'';
+  const r=metres(specOf({...f,ret:f.ret||100}),H);$('mCalc').textContent=r.loom&&!f.ret?'Enter the shrink % to see the final metres.':r.loom?`${f.mode==='sec'?'':'100 cm takes '+msT(per100(specOf(f)))+'. '}One hour running gives ${r.loom.toFixed(1)} m stretched on the machine from ${f.tapes} ${f.tapes===1?'tape':'tapes'}. After release that is ${r.out.toFixed(1)} m of final product.`:'Enter the time for 100 cm to see output per hour.'};
+const openMach=m=>{$('mTitle').textContent=m?'Settings for '+m.code:'Add machines';$('mQtyL').hidden=!!m;$('mOff').hidden=!m;$('mOff').textContent=m?.gone?'Use again':'Take out of use';const s=m?specOf(m):null;setV({mCode:m?.code||'',mType:m?.type||'jacquard',mQty:1,mTapes:m?.tapes||1,mArt:m?.art||'',mMode:s?.mode||'sec',mRpm:m?.rpm||'',mDen:m?.den||'',mMph:m?.mph||'',mRet:m?m.ret||100:'',mMin:m?.sec?Math.floor(m.sec/60):'',mSec:m?.sec?+(m.sec%60).toFixed(1):'',mEff:m?.eff||100});$('mErr').textContent='';machUi();open('dMach',[m?.id||''])};
+$('dMach').addEventListener('input',e=>{machUi()});
+let saving=false;
+$('dMach').querySelector('form').onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;const err=$('mErr');err.textContent='';try{const f=formSpec(),m=byId(D.args[0]);if(!f.code)throw Error('Enter the machine number.');if(!(f.ret>0&&f.ret<=100))throw Error('Enter the shrink % shown on the machine, from 1 to 100. Use 100 if the tape does not shrink.');if(f.eff>100)throw Error('Efficiency must be 100 or less.');
+  const cs=m?[f.code]:codes(f.code,Math.min(60,Math.max(1,Math.round(n0('mQty'))||1))),dup=cs.find(c=>machines.some(x=>x.id!==m?.id&&x.code.toLowerCase()===c.toLowerCase()));if(dup)throw Error(dup+' already exists.');
+  if(m){const old=JSON.stringify(specOf(m)),c=cur(m);await db.doc('machines/'+m.id).update(f);if(c&&c.s==='run'&&JSON.stringify(specOf(f))!==old)await mark({...m,...f},'run',{spec:specOf(f),r:'Settings changed'})}
+  else for(const c of cs)await db.collection('machines').doc().set({...f,code:c,st:null,gone:false});
+  $('dMach').close();toast(m?m.code+' saved':cs.length>1?cs.length+' machines added':cs[0]+' added')}catch(q){err.textContent=why(q)}saving=false};
+$('mOff').onclick=async()=>{const m=byId(D.args[0]);try{const g=!m.gone,c=cur(m);if(g&&c&&c.s!=='off')await mark(m,'off');await db.doc('machines/'+m.id).update({gone:g});$('dMach').close();toast(m.code+(g?' taken out of use. Its history is kept.':' is back in use'))}catch(q){$('mErr').textContent=why(q)}};
+
+const openOp=o=>{$('oTitle').textContent=o?'Operator details':'Add operator';$('oOff').hidden=!o;$('oMore').hidden=!!o;$('oOff').textContent=o?.gone?'Make active again':'No longer active';setV({oName:o?.name||'',oNo:o?.no||'',oShift:o?o.shift:$('aShift').value,oType:o?.type||''});$('oErr').textContent='';open('dOp',[o?.id||''])};
+const whyA=e=>e?.code==='invalid_argument'?'Only supervisors can change operators.':why(e);
+$('dOp').querySelector('form').onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;const more=e.submitter?.value==='more';try{const id=D.args[0],f={name:val('oName'),no:val('oNo'),shift:$('oShift').value,type:$('oType').value};if(!f.name)throw Error('Enter the operator name.');const x=operators.find(o=>o.id!==id&&(f.no?o.no===f.no:o.name.toLowerCase()===f.name.toLowerCase()&&!o.no));if(x)throw Error(f.no?`Employee number ${f.no} belongs to ${x.name}.`:`${x.name} is already in the list. Add an employee number to tell them apart.`);
+  if(id)await db.doc('operators/'+id).update(f);else await db.collection('operators').doc().set({...f,gone:false});toast(f.name+' saved');if(more){setV({oName:'',oNo:''});$('oErr').textContent='';$('oName').focus()}else $('dOp').close()}catch(q){$('oErr').textContent=whyA(q)}saving=false};
+$('oOff').onclick=async()=>{const o=operators.find(x=>x.id===D.args[0]);try{await db.doc('operators/'+o.id).update({gone:!o.gone});$('dOp').close();toast(o.name+(o.gone?' is active again':' is no longer active. Past records are kept.'))}catch(q){$('oErr').textContent=whyA(q)}};
+$('btnOp').onclick=()=>openOp();
+$('tOps').onclick=e=>{const i=e.target.closest('[data-oe]')?.dataset.oe;if(i)openOp(operators.find(o=>o.id===i))};
+const give=async(ids,o)=>{const d=$('aDate').value,s=$('aShift').value,p=prod(Date.now()),now=$('aFrom').value==='now'&&d+s===p.d+p.s;try{await allocate(ids,o,d,s,now?'now':'start');const n=ids.length===1?byId(ids[0]).code:ids.length+' machines';toast(`${n}: ${o?opName(o):'no operator'}${now?' from now on':' for the shift'}`);ticks.clear()}catch(q){toast(whyA(q))}draw()};
+$('tAlloc').onchange=e=>{const t=e.target;if(t.dataset.op){t.blur();give([t.dataset.op],t.value);return}if(t.id==='tkAll'){for(const x of $('tAlloc').querySelectorAll('[data-tick]'))t.checked?ticks.add(x.dataset.tick):ticks.delete(x.dataset.tick)}else if(t.checked)ticks.add(t.dataset.tick);else ticks.delete(t.dataset.tick);draw()};
+$('giveBtn').onclick=()=>{const o=$('giveOp').value;if(!o)return toast('Choose an operator first.');give([...ticks],o)};
+$('aCopy').onclick=async()=>{const d=$('aDate').value,s=$('aShift').value,ok=o=>operators.some(x=>x.id===o&&!x.gone);try{for(let i=1;i<=7;i++){const q=addD(d,-i),r=await db.doc('alloc/'+weekOf(q)+'/shifts/'+q+s).get(),M=r.exists?r.data().m||{}:{},by={};let n=0;for(const m of act()){const o=M[m.id]?.at(-1)?.o;if(ok(o)&&!opList(m,d+s).at(-1)?.o){(by[o]=by[o]||[]).push(m.id);n++}}if(Object.values(M).some(l=>l.at(-1)?.o)){for(const o in by)await allocate(by[o],o,d,s,'start');toast(n?`${n} ${n===1?'machine':'machines'} allocated as on ${dName(q)}`:'Nothing to copy. These machines already have operators.');draw();return}}toast('No allocation found for this shift in the last 7 days.')}catch(q){toast(whyA(q))}};
+
+const tKey=()=>[$('tDate').value,$('tShift').value];
+$('tNext').onclick=()=>{const n=prod(Date.now()+H);setV({tDate:n.d,tShift:n.s});draw()};
+$('tAtt').onclick=async e=>{const b=e.target.closest('button');if(!b)return;b.disabled=true;const[d,s]=tKey(),[A,Z]=shiftEdge(d,s),now=Date.now(),id=b.dataset.id,x=attOf(id,d+s),by=store.get('name')||'',t=b.dataset.t,nm=opName(id);let v;
+  if(t==='L')v={...x,out:Math.min(now,Z+3*H)};else if(x?.s===t)v=null;else v=t==='A'?{s:'A',in:0,out:0,by}:{s:'P',in:now>A-3*H&&now<Z?now:A,out:0,by};
+  try{await saveAtt(d,s,{[id]:v});toast(nm+(t==='L'?' left at '+clock(v.out):!v?': mark removed':t==='A'?' marked absent':' present from '+clock(v.in)),'Undo',()=>saveAtt(d,s,{[id]:x}))}catch(q){toast(why(q))}draw()};
+$('tAtt').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.blur()});
+$('tAtt').addEventListener('focusout',e=>{const i=e.target;if(i.tagName!=='INPUT')return;const[d,s]=tKey();setTimeout(async()=>{if(i.value!==i.dataset.v)try{const x=attOf(i.dataset.id,d+s);if(!x)return;if(!i.value&&i.dataset.f==='in')throw Error('Enter the time in.');const v={...x,[i.dataset.f]:i.value?attTime(i.value,d,s):0};if(v.out&&v.out<=v.in)throw Error('Time out must be after time in.');await saveAtt(d,s,{[i.dataset.id]:v});toast(opName(i.dataset.id)+': time saved')}catch(q){toast(why(q))}draw()},200)});
+$('tAll').onclick=async()=>{const[d,s]=tKey(),[A]=shiftEdge(d,s),k=d+s,ch={};for(const o of operators)if(!o.gone&&!attOf(o.id,k)&&($('tShow').value==='all'||!o.shift||o.shift===s))ch[o.id]={s:'P',in:A,out:0,by:store.get('name')||''};const ids=Object.keys(ch);if(!ids.length)return;try{await saveAtt(d,s,ch);toast(`${ids.length} marked present from ${clock(A)}`,'Undo',()=>saveAtt(d,s,Object.fromEntries(ids.map(i=>[i,null]))))}catch(q){toast(why(q))}};
+$('tCsv').onclick=async()=>{const w=week(Date.now()),g=[['Operator','Employee number',...w.ds,'Shifts','Hours'],...w.rows.map(q=>[q.o.name,q.o.no||'',...q.c.map(c=>c.join(' ')),q.n,(q.h/H).toFixed(2)])];try{await downloads.save({filename:`attendance-week-${w.W}.csv`,data:'\ufeff'+g.map(r=>r.map(v=>'"'+safe(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')})}catch{toast('The file was not saved.')}};
+
+const hWins=()=>{const d=$('hDate').value,o=$('hWin').value,now=Date.now();if(!d)return;$('hWin').innerHTML=wins(d,'B').map(x=>`<option value="${x.k}" ${now<x.b-H/2?'disabled':''}>${x.s==='D'?'Day':'Night'}, ${x.from} to ${x.to}</option>`).join('');const e=[...$('hWin').options].filter(x=>!x.disabled);$('hWin').value=(e.find(x=>x.value.slice(10)===o.slice(10))||e.at(-1))?.value||''};
+const hWin=()=>wins($('hDate').value||prod(Date.now()).d,'B').find(x=>x.k===$('hWin').value);
+const hLoad=()=>{const m=byId($('hM').value),w=hWin();$('hErr').textContent='';if(!m||!w){$('hDel').hidden=true;hUi();return}watch(weekOf(w.d));const x=logs[weekOf(w.d)]?.[m.id]?.man?.[w.k];$('hDel').hidden=!x;setV({hRun:x?.run??'',hBrk:x?.brk||'',hKnot:x?.knot||''});hUi()};
+const hUi=()=>{const m=byId($('hM').value),w=hWin();if(!m||!w){$('hCalc').textContent='No period can be entered yet for this date. A period opens 30 minutes before it ends.';return}const len=(w.b-w.a)/H,left=len-n0('hRun')-n0('hBrk')-n0('hKnot');$('hCalc').textContent=`${num(metres(specOf(m),n0('hRun')*H).out)} m actual output. ${left<-1e-6?'These hours are more than the period has ('+len+' h).':hmT(left*H)+' of '+len+' h not recorded.'} Replaces the timer for this period.`};
+const openHours=(id,d,k)=>{$('hM').innerHTML=act().map(m=>`<option value="${esc(m.id)}">${esc(m.code)}${m.art?', '+esc(m.art):''}</option>`).join('');const now=Date.now();$('hDate').value=d||prod(now-3.5*H).d;$('hWin').innerHTML='';hWins();if(k)$('hWin').value=k;$('hBy').value=store.get('name')||'';if(id)$('hM').value=id;hLoad();open('dHours',[id])};
+$('dHours').addEventListener('input',e=>{const i=e.target.id;if(i==='hDate')hWins();if(/hM|hDate|hWin/.test(i))hLoad();else hUi()});
+$('dHours').querySelector('form').onsubmit=async e=>{e.preventDefault();if(saving)return;saving=true;try{const m=byId($('hM').value),w=hWin();if(!m||!w)throw Error('Choose a machine and a period.');if($('hRun').value==='')throw Error('Enter the running hours. Use 0 if it did not run.');const x={run:n0('hRun'),brk:n0('hBrk'),knot:n0('hKnot')};if(x.run+x.brk+x.knot>(w.b-w.a)/H+1e-6)throw Error('The hours add up to more than the period.');const by=val('hBy');store.set('name',by);await change(m,weekOf(w.d),L=>{L.man={...L.man,[w.k]:{...x,by,at:Date.now(),spec:L.man?.[w.k]?.spec||specOf(m)}}});$('dHours').close();toast(`${m.code}: ${x.run} running hours saved for ${w.from} to ${w.to}`)}catch(q){$('hErr').textContent=why(q)}saving=false};
+$('hDel').onclick=async()=>{const m=byId($('hM').value),w=hWin();try{await change(m,weekOf(w.d),L=>{delete L.man[w.k]});$('dHours').close();toast(m.code+' uses the timer again for this period')}catch(q){$('hErr').textContent=why(q)}};
+
+const openLog=m=>{const w=weekAt(Date.now()),ev=logs[w]?.[m.id]?.ev||[];$('lTitle').textContent=m.code;$('lErr').textContent='';$('lEdit').disabled=$('lHours').disabled=!ready||!canWrite;$('lList').innerHTML=ev.map((e,i)=>`<div class="ev"><div><b>${ST[e.s]}</b><small class="hint">${esc([e.r,e.n,e.by].filter(Boolean).join(', '))}</small></div><input type="datetime-local" aria-label="Time" id="lt${i}" data-t="${e.t}" value="${wall(e.t).slice(0,16)}" ${canWrite?'':'disabled'}><button id="lr${i}" data-i="${i}" data-t="${e.t}" ${canWrite?'':'disabled'}>Remove</button></div>`).reverse().join('')||'<p style="padding-block:16px">No entries this week.</p>';open('dLog',[m.id])};
+$('lList').onchange=async e=>{const m=byId(D.args[0]),t0=+e.target.dataset.t,v=e.target.value;try{if(!v)throw Error('Enter a time.');const t=at(v.slice(0,10),+v.slice(11,13),+v.slice(14,16));await change(m,weekAt(Date.now()),L=>{const i=L.ev.findIndex(x=>x.t===t0),lo=i>0?L.ev[i-1].t:wkA(weekAt(Date.now())),hi=L.ev[i+1]?.t??Date.now();if(i<0)throw Error('This entry has changed. Open the log again.');if(t<lo||t>hi||(i&&t===lo))throw Error(`Choose a time between ${clock(lo)} on ${dName(wall(lo).slice(0,10))} and ${clock(hi)} on ${dName(wall(hi).slice(0,10))}.`);L.ev[i].t=t});openLog(byId(m.id))}catch(q){$('lErr').textContent=why(q);e.target.value=wall(t0).slice(0,16)}};
+$('lList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Tap again to remove';return}const m=byId(D.args[0]);try{await change(m,weekAt(Date.now()),L=>{L.ev=L.ev.filter(x=>x.t!==+b.dataset.t)});openLog(byId(m.id))}catch(q){$('lErr').textContent=why(q)}};
+$('lEdit').onclick=()=>{const m=byId(D.args[0]);$('dLog').close();openMach(m)};$('lHours').onclick=()=>{const i=D.args[0];$('dLog').close();openHours(i)};
+for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
+for(const d of document.querySelectorAll('dialog'))d.onclose=()=>{if(D?.id===d.id)D=null};
+
+/* ---------- sample ---------- */
+const seed=()=>{const o={},now=Date.now(),W=weekAt(now),p=prod(now),A=at(p.d,p.s==='D'?7:19),X=Math.max(now-A,20*6e4),mk=(id,code,type,tapes,art,x,ev)=>{const m={code,type,tapes,art,mode:'picks',rpm:0,den:0,mph:0,sec:0,ret:100,eff:95,gone:false,...x},E=[{t:wkA(W),s:'run',r:'',n:'',by:'Sample',spec:specOf(m)},...ev.map(([f,s,r])=>({t:Math.round(A+X*f),s,r:r||'',n:'',by:'Sample',spec:specOf(m)}))];m.st=E.at(-1);o['machines/'+id]=m;o[`weeks/${W}/log/${id}`]={carry:null,ev:E,man:{}}};
+  mk('s1','JQ-01','jacquard',6,'35 mm logo waistband',{mode:'sec',sec:55,ret:43},[[.35,'brk','Needle or hook'],[.42,'run']]);
+  mk('s2','JQ-02','jacquard',4,'40 mm logo waistband',{mode:'sec',sec:60,ret:40},[[.6,'knot','New beam'],[.75,'run']]);
+  mk('s3','JQ-03','jacquard',6,'30 mm striped elastic',{mode:'sec',sec:62,ret:45},[[.88,'brk','Jacquard head']]);
+  mk('s4','LM-01','loom',8,'25 mm plain elastic',{mode:'sec',sec:44,ret:48},[[.2,'oth','No yarn'],[.27,'run']]);
+  mk('s5','LM-02','loom',10,'10 mm shoulder tape',{mode:'sec',sec:38,ret:70},[[.9,'knot','New beam']]);
+  mk('s6','KN-01','knitted',12,'20 mm knitted elastic',{mode:'sec',sec:52,ret:50},[]);
+  mk('s7','BR-01','braiding',1,'5 mm round cord',{mode:'sec',sec:42},[[.5,'brk','Mechanical'],[.58,'run']]);
+  mk('s8','BR-02','braiding',1,'8 mm flat braid',{mode:'sec',sec:51},[]);[['o1','Operator A','D','jacquard'],['o2','Operator B','D','loom'],['o3','Operator C','D','braiding'],['o4','Operator D','N','jacquard'],['o5','Operator E','N','loom']].forEach(([i,name,shift,type],n)=>o['operators/'+i]={name,no:String(101+n),shift,type,gone:false});const q=p.s==='D'?['o1','o2']:['o4','o5'],l=x=>[{o:x,t:A}];o[`alloc/${W}/shifts/${p.d+p.s}`]={m:{s1:l(q[0]),s2:l(q[0]),s3:l(q[0]),s4:l(q[1]),s5:l(q[1])}};o[`attend/${W}/shifts/${p.d+p.s}`]={a:{[q[0]]:{s:'P',in:A-5*6e4,out:0,by:'Sample'},[q[1]]:{s:'P',in:A,out:0,by:'Sample'}}};return o};
+const startSample=()=>{sample=true;canWrite=canAlloc=true;connect(memDb(seed()))};
+$('exitSample').onclick=()=>{sample=false;note('');if(real){canWrite=realW;canAlloc=realE;connect(real)}else{db=null;machines=[];operators=[];alloc={};attend={};logs={};noDb()}};
+
+/* ---------- events ---------- */
+const show=t=>{ui.tab=t;for(const b of $('nav').children)b.setAttribute('aria-selected',b.dataset.tab===t);for(const s of['floor','results','stops','ops','att','machines'])$(s).hidden=s!==t;draw()};
+$('nav').onclick=e=>{const t=e.target.dataset.tab;if(t){show(t);store.set('tab',t)}};
+document.querySelector('main').addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,m=byId(b.dataset.id);if(a==='add')openMach();else if(a==='sample')startSample();else if(!m)return;else if(a==='log')openLog(m);else if(a==='edit')openMach(m);else if(a==='run'){b.disabled=true;const t=Date.now();try{await mark(m,'run',{t,by:store.get('name')||opName(opAt(m,t))});toast(m.code+' started at '+clock(t),'Undo',()=>undo(m,weekAt(t)))}catch(q){toast(why(q))}draw()}else openStop(m,a)});
+$('btnAdd').onclick=()=>openMach();$('btnHours').onclick=()=>{if(!act().length)return toast('Add a machine first.');if(!canWrite||!ready)return toast('Hours cannot be saved right now.');openHours('',$('rDate').value)};
+for(const i of['fType','fState','fText','rDate','rShift','rMode','sDate','sScope','sKind','aDate','aShift','aShow','aFrom','tDate','tShift','tShow'])$(i).addEventListener('input',()=>{const p=prod(Date.now());for(const x of['rDate','sDate','aDate','tDate'])if(!$(x).value)$(x).value=p.d;draw()});
+const grid=()=>{const now=Date.now(),{w,rows}=report(now);return[['Production date','Machine','Type','Article','Operator','Tapes',...w.map(x=>`${x.s==='D'?'Day':'Night'} ${x.from} to ${x.to} (m)`),'Loom metres','Actual metres','Running h','Breakdown h','Knotting h','Other stop h','Not recorded h'],...rows.map(r=>[$('rDate').value,r.m.code,TYPES[r.m.type],r.m.art||'',opNames(r.m,[...new Set(w.map(x=>x.d+x.s))]),specOf(r.m).tp,...r.c.map(x=>x.out.toFixed(1)),r.t.loom.toFixed(1),r.t.out.toFixed(1),...['run','brk','knot','oth','none'].map(k=>(r.t[k]/H).toFixed(2))])]};
+const safe=v=>/^[=+\-@\t]/.test(v)&&isNaN(v)?"'"+v:String(v);
+$('btnCsv').onclick=async()=>{const csv='\ufeff'+grid().map(r=>r.map(v=>'"'+safe(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');try{await downloads.save({filename:`production-${$('rDate').value}-${$('rShift').selectedOptions[0].text.split(',')[0].toLowerCase().replace(/ /g,'-')}.csv`,data:csv})}catch{toast('The file was not saved. You can use Copy table instead.')}};
+$('btnCopy').onclick=async()=>{try{await navigator.clipboard.writeText(grid().map(r=>r.map(v=>safe(v).replace(/[\t\n]/g,' ')).join('\t')).join('\n'));toast('Copied. Paste it into Excel or a message.')}catch{toast('Copying was blocked by the browser.')}};
+
+/* ---------- start ---------- */
+let realW=true;
+const noDb=()=>{noAcc=true;ready=false;note('Your login has no access yet. Ask the supervisor to set your role.');draw();$('board').innerHTML='<div class="empty"><h2>No access yet</h2><p>Your login works, but the supervisor still has to give it a role. Reload this page afterwards.</p><button id="eSample" data-a="sample">Look at a sample</button></div>'};
+const FV=['fType','fState','fText','rDate','rShift','rMode','sDate','sScope','sKind','aDate','aShift','aShow','aFrom','tDate','tShift','tShow'];
+const boot=async s=>{const p=prod(Date.now());$('fType').innerHTML='<option value="">All types</option>'+Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('mType').innerHTML=Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  $('oType').innerHTML='<option value="">Any</option>'+$('mType').innerHTML;setV({rDate:p.d,sDate:p.d,rShift:p.s,sScope:p.s,aDate:p.d,aShift:p.s,tDate:p.d,tShift:p.s});if(s.f)setV(s.f);$('btnCsv').hidden=true;show(s.tab||store.get('tab')||'floor');
+  let seen=p;setInterval(()=>{const q=prod(Date.now());watch(weekOf(q.d));/* a screen left open on the current shift moves to the next one */if(q.d+q.s!==seen.d+seen.s){for(const[a,b]of[['rDate','rShift'],['sDate','sScope'],['aDate','aShift'],['tDate','tShift']])if($(a).value===seen.d&&$(b).value===seen.s)setV({[a]:q.d,[b]:q.s});seen=q}draw()},30000);
+  const use=n=>Promise.resolve(window.claude?.use?.(n)).catch(()=>null);
+  use('downloads').then(d=>{downloads=d;$('btnCsv').hidden=!d});
+  use('user').then(async u=>{const c=await u?.can?.('data.write');if(c===false){realW=false;if(!sample)canWrite=false}const ed=await u?.canEdit?.();if(ed===false){realE=false;if(!sample)canAlloc=false}draw()});
+  real=await use('db');if(!sample){if(real)connect(real);else noDb()}
+  if(s.sample&&!sample)startSample();
+  if(s.dlg){const t=setInterval(()=>{if(!ready)return;clearInterval(t);const[i,k]=s.dlg.args,m=byId(i);({dStop:()=>m&&openStop(m,k),dMach:()=>openMach(m),dHours:()=>openHours(i),dOp:()=>openOp(operators.find(o=>o.id===i)),dLog:()=>m&&openLog(m)})[s.dlg.id]();if(s.dlg.id!=='dLog'){setV(s.dlg.v);if(s.dlg.r)for(const x of document.getElementsByName('stR'))x.checked=x.value===s.dlg.r;if(s.dlg.id==='dMach')machUi();if(s.dlg.id==='dHours')hUi()}},300)}};
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({tab:ui.tab,sample,f:Object.fromEntries(FV.map(i=>[i,$(i).value])),dlg:D&&{...D,v:Object.fromEntries([...$(D.id).querySelectorAll('input:not([type=radio]),select')].map(e=>[e.id,e.value])),r:document.querySelector('[name=stR]:checked')?.value}}));
+hot?.ready?hot.ready(d=>boot(d||{})):boot(hot?.data||{});
+}
+</script>
+</body>
+</html>
