@@ -37,25 +37,87 @@ const newPassword = () => {
   d.querySelector('form').onsubmit = async e => { e.preventDefault(); const { error } = await sb.auth.updateUser({ password: d.querySelector('#npw').value }); if (error) d.querySelector('.err').textContent = error.message; else d.close(); };
   d.showModal();
 };
-const ROLE = { supervisor: 'Supervisor', operator: 'Operator', viewer: 'View only', none: 'No access yet' };
+const ROLE = { administrator: 'Administrator', manager: 'Manager', department_head: 'Department Head', leader: 'Leader', supervisor: 'Supervisor', operator: 'Operator', viewer: 'View only' };
+const RIGHT = { record: 'Start and stop machines', hours: 'Enter running hours', attendance: 'Mark attendance', allocate: 'Allocate operators to machines', operators: 'Add operators', reports: 'Reports and Excel downloads' };
+/* Rights ticked first for each role. They can be changed for every user. */
+const USUAL = { manager: ['reports'], department_head: ['reports'], leader: ['record', 'hours', 'attendance'], supervisor: ['record', 'hours', 'attendance', 'allocate', 'operators', 'reports'], operator: ['record', 'attendance'], viewer: [] };
+/* ---------- Users tab: administrator and managers only ---------- */
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const usersTab = (admin, myId) => {
+  const nav = document.getElementById('nav'), pick = Object.keys(ROLE).filter(r => admin || !['administrator', 'manager'].includes(r));
+  nav.append(el('<button role="tab" data-tab="users" aria-selected="false">Users</button>'));
+  document.querySelector('main').append(el(`<section id="users" hidden><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2>Users</h2><button class="main" id="uAdd">Create user</button></div>
+<p class="soft" style="max-width:75ch;margin-bottom:16px">Rights let a person add new records. Only the administrator can change or remove records that are saved.${admin ? '' : ' Only the administrator can create managers.'}</p><p class="err" id="uListErr"></p><div class="scroll"><table id="tUsers"></table></div></section>`));
+  const d = el(`<dialog id="dUser"><form><h2 id="uTitle"></h2><div class="f">
+<label class="w">Name<input id="uName" maxlength="80" autocomplete="off"></label>
+<label>Email<input id="uEmail" type="email" autocomplete="off"></label>
+<label>Role<select id="uRole">${pick.map(r => `<option value="${r}">${ROLE[r]}</option>`).join('')}</select></label>
+<label class="w"><span id="uPassL"></span><input id="uPass" type="text" autocomplete="off" spellcheck="false" minlength="8"><small id="uPassH"></small></label>
+<fieldset class="w" id="uRights"><legend>Rights</legend><div class="chips">${Object.entries(RIGHT).map(([k, v]) => `<label><input type="checkbox" value="${k}"><span>${v}</span></label>`).join('')}</div></fieldset>
+<p class="calc w" id="uInfo"></p></div><p class="err" id="uErr" role="alert"></p>
+<div class="end"><button type="button" id="uStop" style="margin-inline-end:auto"></button><button type="button" id="uNo">Cancel</button><button class="main">Save</button></div></form></dialog>`);
+  document.body.append(d);
+  const $ = i => document.getElementById(i), boxes = () => [...d.querySelectorAll('#uRights input')];
+  let list = [], who = null, busy = false;
+  const call = async body => {
+    const { data, error } = await sb.functions.invoke('manage-users', { body });
+    if (error) throw Error(error.name === 'FunctionsHttpError' && error.context?.status === 401 ? 'Turn off "Verify JWT" for the manage-users function in Supabase, then try again.' : 'The manage-users function did not answer. Check that it is deployed in Supabase under Edge Functions.');
+    if (data?.error) throw Error(data.error);
+  };
+  const load = async () => {
+    const { data, error } = await sb.from('staff').select('id,email,name,role,rights,active').order('email');
+    $('uListErr').textContent = error ? 'The list could not be loaded. Check the connection.' : ''; if (error) return;
+    list = data;
+    $('tUsers').innerHTML = `<thead><tr><th>Name</th><th style="text-align:start">Role</th><th style="text-align:start">Rights</th><th></th></tr></thead><tbody>${list.map((u, i) => `<tr><td>${esc(u.name || u.email)}<small>${esc(u.email)}</small></td><td style="text-align:start">${ROLE[u.role] || 'No access yet'}${u.active ? '' : '<small>Access stopped</small>'}</td><td style="text-align:start;white-space:normal;min-width:220px">${u.role === 'administrator' ? 'Everything, and can change saved records' : esc((u.role === 'manager' ? ['Create users'] : []).concat((u.rights || []).map(k => RIGHT[k])).join(', ') || (u.role === 'none' ? 'Press Edit to give a role' : 'View only'))}</td><td>${admin || !['administrator', 'manager'].includes(u.role) ? `<button data-u="${i}">Edit</button>` : ''}</td></tr>`).join('')}</tbody>`;
+  };
+  const ui = () => { const r = $('uRole').value; $('uRights').hidden = r === 'administrator'; $('uInfo').textContent = r === 'administrator' ? 'Can do everything, including changing and removing saved records.' : r === 'manager' ? 'Can create users and assign rights, plus the rights ticked here. Cannot change saved records.' : 'Can see all screens' + (boxes().some(b => b.checked) ? ' and use the rights ticked here.' : ' but not record anything.') + ' Cannot change saved records.'; };
+  const show = u => {
+    who = u; const self = u?.id === myId;
+    $('uTitle').textContent = u ? 'Edit user' : 'Create user'; $('uName').value = u?.name || ''; $('uEmail').value = u?.email || ''; $('uEmail').disabled = !!u; $('uPass').value = '';
+    $('uRole').value = u && u.role !== 'none' ? u.role : 'supervisor'; $('uRole').disabled = self;
+    const have = u && u.role !== 'none' ? u.rights || [] : USUAL.supervisor; for (const b of boxes()) b.checked = have.includes(b.value);
+    $('uPassL').textContent = u ? 'New password' : 'First password'; $('uPassH').textContent = u ? 'Leave empty to keep the present one.' : 'At least 8 characters. Give it to the person; they can change it after signing in.';
+    $('uStop').hidden = !u || self; $('uStop').textContent = u?.active ? 'Stop access' : 'Give access again'; $('uErr').textContent = ''; ui(); d.showModal();
+  };
+  const save = async active => {
+    if (busy) return; busy = true; $('uErr').textContent = '';
+    try {
+      const pw = $('uPass').value.trim(), f = { name: $('uName').value.trim(), role: $('uRole').value, rights: boxes().filter(b => b.checked).map(b => b.value), active };
+      if (!f.name) throw Error('Enter the name.');
+      if ((!who || pw) && pw.length < 8) throw Error('The password needs at least 8 characters.');
+      if (!who) await call({ action: 'create', email: $('uEmail').value.trim(), password: pw, ...f });
+      else { await call({ action: 'update', id: who.id, ...f }); if (pw) await call({ action: 'password', id: who.id, password: pw }); }
+      d.close(); await load();
+    } catch (e) { $('uErr').textContent = e.message; }
+    busy = false;
+  };
+  $('uRole').onchange = () => { for (const b of boxes()) b.checked = (USUAL[$('uRole').value] || []).includes(b.value); ui(); };
+  $('uRights').onchange = ui; $('uNo').onclick = () => d.close(); $('uAdd').onclick = () => show(null);
+  d.querySelector('form').onsubmit = e => { e.preventDefault(); save(who ? who.active : true); };
+  $('uStop').onclick = () => save(!who.active);
+  $('tUsers').onclick = e => { const i = e.target.dataset.u; if (i) show(list[i]); };
+  nav.addEventListener('click', e => { if (e.target.dataset.tab === 'users') load(); });
+};
 const start = (async () => {
   if (document.readyState === 'loading') await new Promise(r => addEventListener('DOMContentLoaded', r));
   if (!sb) { document.body.append(gate); gate.querySelector('form').innerHTML = '<h1>Setup is not finished</h1><p>Open config.js in GitHub and paste your Supabase project URL and publishable key.</p>'; return new Promise(() => {}); }
   let { data: { session } } = await sb.auth.getSession();
   if (!session) session = await signIn();
-  let role = null;
-  while (role === null) {
-    const { data, error } = await sb.from('staff').select('role').eq('id', session.user.id).maybeSingle();
-    if (!error) role = data?.role || 'none';
-    else if (/PGRST205|42P01|42501/.test(error.code)) { document.body.append(gate); gate.querySelector('form').innerHTML = '<h1>Database is not ready</h1><p>Run schema.sql in the Supabase SQL Editor, then reload this page.</p>'; return new Promise(() => {}); }
+  let me = null;
+  while (!me) {
+    const { data, error } = await sb.from('staff').select('role,rights,active,name').eq('id', session.user.id).maybeSingle();
+    if (!error) me = data && data.active ? data : { role: 'none', rights: [] };
+    else if (/PGRST205|42P01|42501|42703/.test(error.code)) { document.body.append(gate); gate.querySelector('form').innerHTML = '<h1>Database is not ready</h1><p>Run the newest schema.sql in the Supabase SQL Editor, then reload this page.</p>'; return new Promise(() => {}); }
     else await new Promise(r => setTimeout(r, 4000));
   }
+  const role = me.role;
   const a = el('<div id="acct"><span></span><button>Change password</button><button>Sign out</button></div>');
-  a.firstChild.textContent = `${session.user.email}, ${ROLE[role]}`;
+  a.firstChild.textContent = `${me.name || session.user.email}, ${ROLE[role] || 'No access yet'}`;
   a.children[1].onclick = newPassword; a.children[2].onclick = () => sb.auth.signOut({ scope: 'local' });
   document.querySelector('header .wrap').prepend(a);
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') setTimeout(() => location.reload(), 0); });
-  return { role };
+  if (role === 'administrator' || role === 'manager') usersTab(role === 'administrator', session.user.id);
+  return { role, rights: me.rights };
 })();
 
 /* ---------- saved data ---------- */
@@ -63,7 +125,7 @@ const cols = new Map(); // collection -> {rows: Map(path -> row), ready, listene
 const split = p => { const i = p.lastIndexOf('/'); return { path: p, col: p.slice(0, i), id: p.slice(i + 1) }; };
 const snap = r => ({ id: split(r.path).id, exists: true, data: () => r.data, metadata: { fromCache: false, hasPendingWrites: false } });
 const emit = c => { const s = { docs: [...c.rows.values()].sort((a, b) => a.path < b.path ? -1 : 1).map(snap), metadata: { fromCache: false } }; for (const f of c.listeners) f(s); };
-const fail = e => ({ code: e.code === '42501' ? 'invalid_argument' : 'unavailable', message: e.message || '' });
+const fail = e => /^PM/.test(e.code) ? Error(e.message) : ({ code: e.code === '42501' ? 'invalid_argument' : 'unavailable', message: e.message || '' });
 let newest = '';
 const take = rows => { // keep the newest copy of each row, then redraw once
   const hit = new Set();
@@ -127,10 +189,10 @@ const db = {
 let once = false;
 window.claude = {
   async use(name) {
-    const { role } = await start;
+    const { role, rights } = await start;
     if (name === 'db') { if (role === 'none') return null; if (!once) { once = true; goLive(); } return db; }
-    if (name === 'user') return { can: async () => role === 'supervisor' || role === 'operator', canEdit: async () => role === 'supervisor' };
-    if (name === 'downloads') return { async save({ filename, data }) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' })); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } };
+    if (name === 'user') return { access: async () => role === 'administrator' ? { admin: true } : Object.fromEntries((rights || []).map(k => [k, true])) };
+    if (name === 'downloads') return { async save({ filename, data }) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } };
     return null;
   }
 };
