@@ -38,22 +38,32 @@ const newPassword = () => {
   d.showModal();
 };
 const ROLE = { administrator: 'Administrator', manager: 'Manager', department_head: 'Department Head', leader: 'Leader', supervisor: 'Supervisor', operator: 'Operator', viewer: 'View only' };
-const RIGHT = { record: 'Start and stop machines', hours: 'Enter machine running time', attendance: 'Mark attendance', allocate: 'Allocate operators to machines', operators: 'Add operators', reports: 'Reports and Excel downloads' };
+/* Every function has its own right. All are optional. */
+const GROUPS = [
+  ['See and download', { see_results: 'Results', reports: 'Reports for several days', see_stops: 'Stop time report', see_ops: 'Operators', see_att: 'Attendance', see_mach: 'Machine list', excel: 'Download Excel' }],
+  ['Enter new data', { start: 'Start machine', breakdown: 'Breakdown', knotting: 'Beam knotting', otherstop: 'Other stop', hours: 'Machine running time', attendance: 'Mark attendance', allocate: 'Allocate operators', operators: 'Add operators' }],
+  ['Change saved data', { machines: 'Add and change machines', edit_records: 'Correct machine records and running time', edit_att: 'Correct attendance', edit_alloc: 'Change saved allocation', edit_ops: 'Change operator details' }],
+  ['Manage', { users: 'Create users and give rights' }]
+];
+const RIGHT = Object.assign({}, ...GROUPS.map(g => g[1]));
+/* Rights only the administrator can give. */
+const SPECIAL = [...Object.keys(GROUPS[2][1]), 'users'];
 /* Rights ticked first for each role. They can be changed for every user. */
-const USUAL = { manager: ['reports'], department_head: ['reports'], leader: ['record', 'hours', 'attendance'], supervisor: ['record', 'hours', 'attendance', 'allocate', 'operators', 'reports'], operator: ['record', 'attendance'], viewer: [] };
-/* ---------- Users tab: administrator and managers only ---------- */
+const SEE = ['see_results', 'see_stops', 'see_ops', 'see_att', 'see_mach'], RUN = ['start', 'breakdown', 'knotting', 'otherstop'];
+const USUAL = { manager: [...SEE, 'reports', 'excel', 'users'], department_head: [...SEE, 'reports', 'excel'], leader: [...SEE, ...RUN, 'hours', 'attendance'], supervisor: [...SEE, 'reports', 'excel', ...RUN, 'hours', 'attendance', 'allocate', 'operators'], operator: ['see_results', ...RUN], viewer: SEE };
+/* ---------- Users tab: administrator and people with the "users" right ---------- */
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const usersTab = (admin, myId) => {
   const nav = document.getElementById('nav'), pick = Object.keys(ROLE).filter(r => admin || !['administrator', 'manager'].includes(r));
   nav.append(el('<button role="tab" data-tab="users" aria-selected="false">Users</button>'));
   document.querySelector('main').append(el(`<section id="users" hidden><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2>Users</h2><button class="main" id="uAdd">Create user</button></div>
-<p class="soft" style="max-width:75ch;margin-bottom:16px">Rights let a person add new records. Only the administrator can change or remove records that are saved.${admin ? '' : ' Only the administrator can create managers.'}</p><p class="err" id="uListErr"></p><div class="scroll"><table id="tUsers"></table></div></section>`));
+<p class="soft" style="max-width:75ch;margin-bottom:16px">${admin ? 'Tick the functions each person may use. Everyone with access can see the Floor.' : 'Tick the functions each person may use. Only the administrator can create managers or give rights to change saved data.'}</p><p class="err" id="uListErr"></p><div class="scroll"><table id="tUsers"></table></div>${admin ? `<div class="sec"><h3>Clear all data</h3><p class="soft" style="max-width:75ch;margin:6px 0 12px">Removes all production, running time, stop, attendance and allocation records. Machines and their settings stay, and so do the logins.</p><button id="cOpen">Clear all data</button></div>` : ''}</section>`));
   const d = el(`<dialog id="dUser"><form><h2 id="uTitle"></h2><div class="f">
 <label class="w">Name<input id="uName" maxlength="80" autocomplete="off"></label>
 <label>Email<input id="uEmail" type="email" autocomplete="off"></label>
 <label>Role<select id="uRole">${pick.map(r => `<option value="${r}">${ROLE[r]}</option>`).join('')}</select></label>
 <label class="w"><span id="uPassL"></span><input id="uPass" type="text" autocomplete="off" spellcheck="false" minlength="8"><small id="uPassH"></small></label>
-<fieldset class="w" id="uRights"><legend>Rights</legend><div class="chips">${Object.entries(RIGHT).map(([k, v]) => `<label><input type="checkbox" value="${k}"><span>${v}</span></label>`).join('')}</div></fieldset>
+<div class="w" id="uRights"><div class="row" style="justify-content:space-between"><b>Rights</b><span class="row"><button type="button" data-all="1">Tick all</button><button type="button" data-all="">Clear</button></span></div>${GROUPS.map(([g, o]) => [g, Object.entries(o).filter(([k]) => admin || !SPECIAL.includes(k))]).filter(x => x[1].length).map(([g, o]) => `<fieldset style="margin-top:12px"><legend>${g}</legend><div class="chips">${o.map(([k, v]) => `<label><input type="checkbox" value="${k}"><span>${v}</span></label>`).join('')}</div></fieldset>`).join('')}</div>
 <p class="calc w" id="uInfo"></p></div><p class="err" id="uErr" role="alert"></p>
 <div class="end"><button type="button" id="uStop" style="margin-inline-end:auto"></button><button type="button" id="uNo">Cancel</button><button class="main">Save</button></div></form></dialog>`);
   document.body.append(d);
@@ -68,9 +78,13 @@ const usersTab = (admin, myId) => {
     const { data, error } = await sb.from('staff').select('id,email,name,role,rights,active').order('email');
     $('uListErr').textContent = error ? 'The list could not be loaded. Check the connection.' : ''; if (error) return;
     list = data;
-    $('tUsers').innerHTML = `<thead><tr><th>Name</th><th style="text-align:start">Role</th><th style="text-align:start">Rights</th><th></th></tr></thead><tbody>${list.map((u, i) => `<tr><td>${esc(u.name || u.email)}<small>${esc(u.email)}</small></td><td style="text-align:start">${ROLE[u.role] || 'No access yet'}${u.active ? '' : '<small>Access stopped</small>'}</td><td style="text-align:start;white-space:normal;min-width:220px">${u.role === 'administrator' ? 'Everything, and can change saved records' : esc((u.role === 'manager' ? ['Create users'] : []).concat((u.rights || []).map(k => RIGHT[k])).join(', ') || (u.role === 'none' ? 'Press Edit to give a role' : 'View only'))}</td><td>${admin || !['administrator', 'manager'].includes(u.role) ? `<button data-u="${i}">Edit</button>` : ''}</td></tr>`).join('')}</tbody>`;
+    $('tUsers').innerHTML = `<thead><tr><th>Name</th><th style="text-align:start">Role</th><th style="text-align:start">Rights</th><th></th></tr></thead><tbody>${list.map((u, i) => `<tr><td>${esc(u.name || u.email)}<small>${esc(u.email)}</small></td><td style="text-align:start">${ROLE[u.role] || 'No access yet'}${u.active ? '' : '<small>Access stopped</small>'}</td><td style="text-align:start;white-space:normal;min-width:220px">${u.role === 'administrator' ? 'Everything' : u.role === 'none' ? 'Press Edit to give a role' : GROUPS.map(([g, o]) => [g, Object.keys(o).filter(k => (u.rights || []).includes(k)).map(k => o[k])]).filter(x => x[1].length).map(([g, l]) => `<div><small style="display:inline">${g}:</small> ${esc(l.join(', '))}</div>`).join('') || 'Floor only'}</td><td>${admin || !['administrator', 'manager'].includes(u.role) && !(u.rights || []).some(k => SPECIAL.includes(k)) ? `<button data-u="${i}">Edit</button>` : ''}</td></tr>`).join('')}</tbody>`;
   };
-  const ui = () => { const r = $('uRole').value; $('uRights').hidden = r === 'administrator'; $('uInfo').textContent = r === 'administrator' ? 'Can do everything, including changing and removing saved records.' : r === 'manager' ? 'Can create users and assign rights, plus the rights ticked here. Cannot change saved records.' : 'Can see all screens' + (boxes().some(b => b.checked) ? ' and use the rights ticked here.' : ' but not record anything.') + ' Cannot change saved records.'; };
+  const ui = () => {
+    const role = $('uRole').value, on = boxes().filter(b => b.checked).map(b => b.value), ch = on.filter(k => SPECIAL.includes(k));
+    $('uRights').hidden = role === 'administrator';
+    $('uInfo').textContent = role === 'administrator' ? 'Can do everything, including clearing all data.' : `${on.length} of ${boxes().length} functions ticked.` + (ch.length ? ' This person will be able to: ' + ch.map(k => RIGHT[k].toLowerCase()).join(', ') + '.' : ' Cannot change saved data.');
+  };
   const show = u => {
     who = u; const self = u?.id === myId;
     $('uTitle').textContent = u ? 'Edit user' : 'Create user'; $('uName').value = u?.name || ''; $('uEmail').value = u?.email || ''; $('uEmail').disabled = !!u; $('uPass').value = '';
@@ -92,11 +106,27 @@ const usersTab = (admin, myId) => {
     busy = false;
   };
   $('uRole').onchange = () => { for (const b of boxes()) b.checked = (USUAL[$('uRole').value] || []).includes(b.value); ui(); };
-  $('uRights').onchange = ui; $('uNo').onclick = () => d.close(); $('uAdd').onclick = () => show(null);
+  $('uRights').onchange = ui; $('uRights').onclick = e => { const b = e.target.closest('[data-all]'); if (b) { for (const x of boxes()) x.checked = !!b.dataset.all; ui(); } }; $('uNo').onclick = () => d.close(); $('uAdd').onclick = () => show(null);
   d.querySelector('form').onsubmit = e => { e.preventDefault(); save(who ? who.active : true); };
   $('uStop').onclick = () => save(!who.active);
   $('tUsers').onclick = e => { const i = e.target.dataset.u; if (i) show(list[i]); };
   nav.addEventListener('click', e => { if (e.target.dataset.tab === 'users') load(); });
+  if (!admin) return;
+  /* ---------- clear all data ---------- */
+  const c = el(`<dialog id="dClear"><form><h2>Clear all data</h2><p>This removes, for all dates:</p><ul style="margin:8px 0 14px;padding-inline-start:20px"><li>production, running time and stop records</li><li>attendance</li><li>operator allocation</li></ul><p>Machines, their settings and the logins stay. Every machine will show "Not started".</p>
+<label style="display:flex;gap:10px;align-items:center;margin:14px 0"><input type="checkbox" id="cOps" style="width:22px;min-height:22px"><span>Also remove the operator list</span></label>
+<label>Type CLEAR to confirm<input id="cWord" autocomplete="off" autocapitalize="characters"></label><p class="err" id="cErr" role="alert"></p>
+<div class="end"><button type="button" id="cNo">Cancel</button><button class="main" id="cGo" disabled style="background:light-dark(#b42318,#ff8b80);border-color:transparent">Clear all data</button></div></form></dialog>`);
+  document.body.append(c);
+  $('cOpen').onclick = () => { $('cWord').value = ''; $('cOps').checked = false; $('cErr').textContent = ''; $('cGo').disabled = true; c.showModal(); };
+  $('cNo').onclick = () => c.close();
+  $('cWord').oninput = () => { $('cGo').disabled = $('cWord').value.trim().toUpperCase() !== 'CLEAR'; };
+  c.querySelector('form').onsubmit = async e => {
+    e.preventDefault(); if ($('cGo').disabled) return; $('cGo').disabled = true;
+    const { error } = await sb.rpc('clear_data', { p_operators: $('cOps').checked });
+    if (error) { $('cErr').textContent = /^PM/.test(error.code) ? error.message : error.code === 'PGRST202' ? 'Run the newest schema.sql in Supabase first.' : 'Nothing was cleared. Check the connection and try again.'; $('cGo').disabled = false; }
+    else location.reload();
+  };
 };
 const start = (async () => {
   if (document.readyState === 'loading') await new Promise(r => addEventListener('DOMContentLoaded', r));
@@ -116,7 +146,7 @@ const start = (async () => {
   a.children[1].onclick = newPassword; a.children[2].onclick = () => sb.auth.signOut({ scope: 'local' });
   document.querySelector('header .wrap').prepend(a);
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') setTimeout(() => location.reload(), 0); });
-  if (role === 'administrator' || role === 'manager') usersTab(role === 'administrator', session.user.id);
+  if (role === 'administrator' || role !== 'none' && (me.rights || []).includes('users')) usersTab(role === 'administrator', session.user.id);
   return { role, rights: me.rights };
 })();
 
@@ -158,9 +188,13 @@ const catchUp = async () => {
   } catch {} asking = false;
 };
 let live = false, tick = 0;
+const again = {}; // many deletes arrive together: read each list again only once
+const reload = n => { clearTimeout(again[n]); again[n] = setTimeout(() => load(n), 800); };
 const goLive = () => {
+  /* When the administrator clears the data, every open screen reloads. */
+  let mark; db.collection('sys').onSnapshot(s => { const v = s.docs[0]?.data().at || ''; if (mark !== undefined && v !== mark) location.reload(); mark = v; });
   sb.channel('docs').on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, p => {
-    if (p.eventType === 'DELETE') { for (const [n, c] of cols) if (c.rows.has(p.old.path)) load(n); }
+    if (p.eventType === 'DELETE') { for (const [n, c] of cols) if (c.rows.has(p.old.path)) reload(n); }
     else if (p.new?.data) take([p.new]); else catchUp();
   }).subscribe(s => { live = s === 'SUBSCRIBED'; if (live) catchUp(); });
   setInterval(() => { if (++tick % (live ? 8 : 1) === 0 && !document.hidden) catchUp(); }, 15000);
