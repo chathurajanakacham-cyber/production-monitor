@@ -38,7 +38,7 @@ const newPassword = () => {
   d.showModal();
 };
 const ROLE = { administrator: 'Administrator', manager: 'Manager', department_head: 'Department Head', leader: 'Leader', supervisor: 'Supervisor', operator: 'Operator', viewer: 'View only' };
-const RIGHT = { record: 'Start and stop machines', hours: 'Enter running hours', attendance: 'Mark attendance', allocate: 'Allocate operators to machines', operators: 'Add operators', reports: 'Reports and Excel downloads' };
+const RIGHT = { record: 'Start and stop machines', hours: 'Enter machine running time', attendance: 'Mark attendance', allocate: 'Allocate operators to machines', operators: 'Add operators', reports: 'Reports and Excel downloads' };
 /* Rights ticked first for each role. They can be changed for every user. */
 const USUAL = { manager: ['reports'], department_head: ['reports'], leader: ['record', 'hours', 'attendance'], supervisor: ['record', 'hours', 'attendance', 'allocate', 'operators', 'reports'], operator: ['record', 'attendance'], viewer: [] };
 /* ---------- Users tab: administrator and managers only ---------- */
